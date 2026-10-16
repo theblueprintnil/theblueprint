@@ -56,7 +56,7 @@ verified repository fact. None is resolved by assumption.
 
 **Repository**: the live human IdP is Clerk — `CLERK_SECRET_KEY` is declared at tier
 `critical` in `web/src/lib/env.ts:29`. Supabase is declared but dormant:
-`NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, and
+`NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, and
 `SUPABASE_SERVICE_ROLE_KEY` are all tier `reserved` (`env.ts:34`, `:39`, `:44`).
 `docs/SECURITY.md` describes the Supabase schema as the Phase-2 intended end state, and
 the Phase-1 record notes the decision to keep Prisma wrapped in a Supabase-shaped API.
@@ -78,10 +78,10 @@ depend on provisioning Supabase.
 **Source**: AWS ECS / Fargate serverless containers, chosen to isolate LangGraph and NeMo
 from Next.js and to escape API-route timeouts.
 
-**Repository**: `agent-engine` is already deployed to Vercel, with `[tool.vercel]`
+**Repository**: `agent-engine` is Vercel-ready but **not currently deployed** — the earlier Vercel projects were deleted. The repository carries `[tool.vercel]`
 entrypoints in `pyproject.toml`, a `vercel://` broker and `vercel-runtime-cache://`
-backend selected when `VERCEL` is set, and a worker `maxDuration` raised to at least 600 s
-in `docs/GO-LIVE.md` Phase 3.
+backend selected when `VERCEL` is set, and a queue-worker `maxDuration` pinned to 300 s (the
+in `agent-engine/vercel.json`, with the matching `task_time_limit=290` / `task_soft_time_limit=270` in `agent_engine/tasks.py` when `VERCEL` is set (ADR-0010).
 
 **Conflict**: ADR-0001 records AWS ECS and SageMaker as documented swap points, not the
 current target.
@@ -315,13 +315,16 @@ SageMaker or GPU EC2/EKS.
 ### G2 — Agent-token issuer: Supabase Auth versus self-hosted keys
 
 **What exists**: the human IdP is Clerk (`@clerk/nextjs` is a web dependency and
-`CLERK_SECRET_KEY` is tier `critical`). Supabase is declared but dormant — `env.ts` marks
-`NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, and
-`SUPABASE_SERVICE_ROLE_KEY` as `reserved`, and `@supabase/supabase-js` is **not** a
-dependency, so the source's SSE snippet would not even resolve its import. The engine holds
-one shared secret, `agent_api_token`, with no JWT library, no key material, and no issuer
-or audience settings. Neither tier has `jose`, so both ADR-0002 and the source's plan need
-a new dependency.
+`CLERK_SECRET_KEY` is tier `critical`). Supabase is declared but dormant as an **auth**
+provider — `env.ts` marks
+`NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, and
+`SUPABASE_SERVICE_ROLE_KEY` as `reserved`, although `@supabase/supabase-js` is now a web
+dependency for storage and realtime (`web/src/lib/supabase/sdk.ts`). The engine's
+static-token path is gone: M2 closed this gap, `verify_shared_secret` was deleted, and
+`agent_engine/api.py` verifies RS256 JWTs via `AGENT_JWKS_PATH` or `AGENT_PINNED_PEM_DIR`
+with `pyjwt[crypto]`, resolving issuer and audience from `AGENT_JWT_ISSUER` and
+`AGENT_JWT_AUDIENCE`. The web signs with Node's `crypto.createSign`
+(`web/src/lib/agent/agent-jwt.ts`), so neither tier needs `jose`.
 
 **Key point**: the agent issuer does **not** have to be the human IdP. The natural split is
 humans on Clerk and agents on a dedicated issuer. That makes the remaining question

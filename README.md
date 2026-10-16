@@ -29,13 +29,19 @@ Stripe). Local Postgres is available via `docker compose up -d` from the repo ro
 
 ## Deployment
 
-Both deployables ship to Vercel from this one GitHub repository, each as its own Vercel
+Both deployables ship to Vercel from `theblueprintnil/my-nil` (branch `main`), each as its own Vercel
 project with a distinct Root Directory:
 
 | Vercel project | Root Directory   | Notes                                              |
 | -------------- | ---------------- | -------------------------------------------------- |
 | web            | `web/`           | Next.js, Node 22 via `engines`, auto-detected      |
 | agent-engine   | `agent-engine/`  | Python functions + Vercel Queues worker            |
+
+Neither project exists yet: the CLI-created `blueprint-web` project was deleted, so both are
+fresh imports and the Root Directory / Production-branch settings above are re-applied by hand.
+The launch target is the Hobby plan with billing disabled — function durations are capped at
+300 s (`agent-engine/vercel.json`) and Hobby is licensed for non-commercial use only
+(ADR-0010, ADR-0011).
 
 The dependency-ordered launch checklist lives in [`docs/GO-LIVE.md`](docs/GO-LIVE.md).
 Architecture and security background: [`web/README.md`](web/README.md),

@@ -1,4 +1,4 @@
-﻿# The Blueprint — Web App
+# The Blueprint — Web App
 
 Phase 1 + Phase 3 of a multi-tenant NIL operating platform: Next.js 16 (App Router, TypeScript strict) with Tailwind CSS v4, Prisma on PostgreSQL, Clerk authentication, organization-based multi-tenancy enforced by Postgres RLS, an owner/admin/member/viewer role model, a first-organization onboarding flow, and a 7-day demo + Stripe Billing entitlement system.
 
@@ -82,10 +82,10 @@ Flow: `/signup` → `/onboarding` (creates your first organization on the 7-day 
 
 The app deploys to Vercel as a standard Next.js project (Node 22 enforced via `package.json` `engines`).
 
-Run `npm run preflight` from `web/` before and after wiring environment variables — it validates the cross-service pairings (app_user password match, shared web/engine database, engine session-mode connection, `AGENT_SERVICE_TOKEN` vs the engine's `AGENT_API_TOKEN`, Clerk/Stripe key modes). Add `--prod` to enforce live keys, `--connect` to open the database links, and `--probe` to authorize-check the deployed gateway. The dependency-ordered launch checklist is [`../docs/GO-LIVE.md`](../docs/GO-LIVE.md).
+Run `npm run preflight` from `web/` before and after wiring environment variables — it validates the cross-service pairings (app_user password match, shared web/engine database, engine session-mode connection, Clerk key modes, and Stripe key modes when billing is configured; engine auth is JWT-only since M2, so no shared-secret token is compared). Add `--prod` to enforce live keys, `--connect` to open the database links, and `--probe` to authorize-check the deployed gateway. The dependency-ordered launch checklist is [`../docs/GO-LIVE.md`](../docs/GO-LIVE.md).
 
-1. **Create the project** — import the repository in Vercel and set Root Directory to `web/`.
-2. **Provision Postgres** — Supabase is recommended (it matches the `supabase/` SQL foundation in this repo). One-time bootstrap from a workstation against the production database:
+1. **Create the project** — import `theblueprintnil/my-nil` in Vercel and set Root Directory to `web/`. The previously CLI-created project no longer exists, so the Root Directory and every environment variable are entered from scratch on a fresh import.
+2. **Provision Postgres** — create the database for this launch and bootstrap it with the Prisma schema above (ADR-0009); the `supabase/` SQL foundation is the canonical schema and its migrations are **not** applied to the launch database. One-time bootstrap from a workstation against the production database:
    ```bash
    npx prisma db push    # create/sync the schema (needs DATABASE_URL to prod)
    npm run db:rls        # create app_user + apply prisma/rls.sql (needs APP_DB_PASSWORD)
@@ -93,9 +93,9 @@ Run `npm run preflight` from `web/` before and after wiring environment variable
 3. **Set environment variables** in Vercel (Production and Preview):
    - `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` / `CLERK_SECRET_KEY` — from your Clerk **production** instance, not the development keys.
    - `DATABASE_URL`, `DATABASE_URL_APP`, `APP_DB_PASSWORD` — prefer the pooled connection strings for runtime traffic; run the bootstrap above against the direct connection.
-   - `NEXT_PUBLIC_APP_URL` — the production URL.
-   - Stripe (when billing goes live): `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY`, `STRIPE_PRICE_*`.
-   - Agent orchestration: `AGENT_SERVICE_URL` (deployed agent-engine URL) plus the JWT signing vars — `AGENT_INTERNAL_JWT_KEY` (inline private PEM; on Vercel a key file cannot be mounted) or `AGENT_INTERNAL_JWT_KEY_PATH`, `AGENT_INTERNAL_JWT_KEY_ID`, and matching `AGENT_JWT_ISSUER` / `AGENT_JWT_AUDIENCE` on the engine side (see `../docs/GO-LIVE.md` Phase 3).
+   - `NEXT_PUBLIC_APP_URL` — the production URL (the `*.vercel.app` hostname works for the first deploy; a subdomain such as `app.<apex>` is the target once DNS is registered — changing it requires a redeploy).
+   - Stripe (**deferred — leave all of these unset at launch**, ADR-0011; a partially populated set fails the `--prod` preflight): `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY`, `STRIPE_PRICE_*`.
+   - Agent orchestration: `AGENT_SERVICE_URL` (deployed agent-engine URL) plus the JWT signing vars — `AGENT_INTERNAL_JWT_KEY` (inline private PEM; on Vercel a key file cannot be mounted) or `AGENT_INTERNAL_JWT_KEY_PATH`, `AGENT_INTERNAL_JWT_KEY_ID`, and matching `AGENT_JWT_ISSUER` / `AGENT_JWT_AUDIENCE` on the engine side (see `../docs/GO-LIVE.md` Phase 3). The matching **public** key must also be committed inside the engine's build context — `agent-engine/keys/internal-web.public.pem` with `AGENT_PINNED_PEM_DIR=keys` — because the repo-root `keys/` folder sits outside Root Directory `agent-engine/` and is never uploaded.
 4. **Clerk production checklist** — create a production instance, register the production domain, and add `https://<your-domain>/onboarding` to the allowed redirect URLs.
 5. **Stripe webhook** — create a production endpoint at `https://<your-domain>/api/stripe/webhook` with the events listed in the billing setup above.
 6. **Optional seed** — with `DATABASE_URL` pointing at the production database, `npx prisma db seed` loads the demo tenant.

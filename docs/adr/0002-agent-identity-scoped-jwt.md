@@ -96,7 +96,7 @@ deck's hybrid-cloud slide names Auth0. Neither is adopted.
 Rationale, in priority order:
 
 1. **It does not depend on Phase 2.** Supabase is still dormant in this repository
-   (`NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, and
+   (`NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, and
    `SUPABASE_SERVICE_ROLE_KEY` are all tier `reserved`), so choosing it would have made M1
    wait on standing up that project.
 2. **Verification stays independent.** No third-party availability in the agent request path,

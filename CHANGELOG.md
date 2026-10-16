@@ -33,7 +33,27 @@ All notable changes to this project are documented here. The format follows
   `AGENT_API_TOKEN`/`AGENT_SERVICE_TOKEN` pairing is no longer referenced.
 - `web/.env.example` documents the two key-source options for agent JWT signing.
 - `.gitignore`: excludes private JWT keys (`keys/*.private.pem`) and the local-only Vercel
-  deploy notes that hold live credentials.
+  deploy notes that hold live credentials. (Files: `web/scripts/preflight.ts`,
+  `web/src/lib/preflight.ts`, `keys/internal-web.public.pem`.)
+- Vercel deployment docs corrected to the actual launch state (`docs/GO-LIVE.md` Phases 1–7,
+  `agent-engine/README.md`, root `README.md`, `web/README.md`): the import source is
+  `theblueprintnil/my-nil`, and the CLI-created `blueprint-web` project recorded above no
+  longer exists — both projects are fresh GitHub imports whose Root Directory is dashboard state.
+- `agent-engine/vercel.json` added: pins the gateway function to `maxDuration: 60` and the
+  queue-triggered worker to `maxDuration: 300`. `agent_engine/tasks.py` now applies
+  `task_time_limit=290` / `task_soft_time_limit=270` when `VERCEL` is set, keeping 600/540 off
+  Vercel — the Hobby plan caps function duration at 300 s (ADR-0010).
+- `agent-engine/keys/internal-web.public.pem` committed as a copy of the web dispatcher's
+  public key, so `AGENT_PINNED_PEM_DIR=keys` resolves inside the engine build context. The
+  repo-root `keys/` directory sits outside Root Directory `agent-engine/` and is never uploaded.
+- `.gitignore`: guards the engine build-context private keys (`agent-engine/keys/*.private.pem`)
+  and `DEPLOYMENT-PREVIEW.md`, the superseded CLI-era notes that hold live-looking credentials.
+- Decision records added for the launch: ADR-0009 (production data foundation), ADR-0010
+  (launch plan budget and duration ceiling), ADR-0011 (billing disabled at launch), plus an
+  amendment to ADR-0008 recording the deleted project and the rejected root `vercel.json`
+  two-service topology.
+- `docs/a2a/SOURCE-RECONCILIATION.md` OPEN-2 corrected: the engine is Vercel-ready but not
+  currently deployed, and its queue-worker ceiling is 300 s on Hobby, not 600 s.
 
 ### Fixed
 

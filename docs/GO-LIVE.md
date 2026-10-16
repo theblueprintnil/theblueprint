@@ -2,13 +2,20 @@
 
 Dependency-ordered production launch checklist for The Blueprint (web + agent-engine). Background and local development live in `web/README.md` and `agent-engine/README.md`; this document only sequences the production steps. Every unchecked box is a human console step unless marked _(workstation)_. Both Vercel projects are GitHub-connected imports of this one repository (see ADR-0008): pushes to `main` auto-deploy Production and pull requests receive Preview deployments.
 
+**Deploy target (verified 2026-10-16).** The import source is `theblueprintnil/my-nil`, branch
+`main`. Neither Vercel project currently exists — the CLI-created `blueprint-web` project
+(`prj_Az6wHmt8fU6BrVpRVTl6GzHVtwWE`) was deleted, so Phases 3–5 are fresh imports with no
+preserved Root Directory or environment history. The launch runs on the **Hobby** plan (300 s
+function ceiling — ADR-0010) with **billing disabled** (ADR-0011), against a database created
+for the Prisma runtime schema (ADR-0009).
+
 Run the preflight validator from `web/` between phases:
 
 ```bash
 npm run preflight              # offline pairing checks (web/.env + ../agent-engine/.env)
 npm run preflight -- --connect    # additionally open each configured database connection
 npm run preflight -- --probe      # additionally hit the deployed gateway /health + token auth
-npm run preflight -- --prod       # enforce live keys (Clerk pk_/sk_live_, Stripe sk_live_, https app URL)
+npm run preflight -- --prod       # enforce live keys (Clerk pk_/sk_live_, https app URL); with every STRIPE_* var unset the billing check reports skip (ADR-0011)
 ```
 
 ## Phase 0 — Local gates _(workstation)_
@@ -27,6 +34,7 @@ npm run preflight -- --prod       # enforce live keys (Clerk pk_/sk_live_, Strip
 ## Phase 2 — Schema + RLS bootstrap _(workstation)_
 
 - [ ] Point `web/.env` `DATABASE_URL` at the **direct** string; choose `APP_DB_PASSWORD`
+- [ ] Confirm the data foundation (ADR-0009): this phase bootstraps the **Prisma runtime schema** in `web/prisma/schema.prisma`, which both the web app and `agent_engine/store.py` query — the engine addresses its PascalCase tables (`AgentTaskExecution`, `AuditLog`, `A2AAuditEntry`, `AgentRegistration`) through its own RLS-bound `app_agent` connection. Create the database for this schema; do **not** point the bootstrap at a project that already carries the canonical snake_case schema from `supabase/migrations` — `prisma db push` would add a parallel PascalCase schema beside its tables and policies
 - [ ] `npx prisma db push`
 - [ ] `npm run db:rls`
 - [ ] Decision: skip `npx prisma db seed` unless the demo tenant (Carter Athletics) is wanted in production
@@ -34,32 +42,36 @@ npm run preflight -- --prod       # enforce live keys (Clerk pk_/sk_live_, Strip
 
 ## Phase 3 — agent-engine on Vercel
 
-- [ ] In the Vercel dashboard: **Add New… → Project → Import** the GitHub repository, set **Root Directory** to `agent-engine/`, Production branch `main`
-- [ ] Env vars (Production + Preview): `DATABASE_URL` (**direct** string — privileged, worker/checkpointer only), `AGENT_DATABASE_URL` (RLS-bound `app_agent` connection used by the gateway request path), `OMNIROUTE_BASE_URL`, `OMNIROUTE_API_KEY`, optional `AGENT_PUBLISH_ENDPOINT`, `AGENT_PUBLIC_BASE_URL` (the deployed engine URL; `REDIS_URL` is not needed — `tasks.py` switches to Vercel Queues when `VERCEL` is set)
+- [ ] In the Vercel dashboard: **Add New… → Project → Import** `theblueprintnil/my-nil`, set **Root Directory** to `agent-engine/`, Production branch `main`. Nothing is preserved from the deleted projects — Root Directory, environment variables, and queue settings are entered from scratch
+- [ ] Plan: **Hobby** at launch. Hobby caps function duration at 300 s, so `agent-engine/vercel.json` pins `worker.py` to `maxDuration: 300` and `agent_engine/api.py` to `60`, and `agent_engine/tasks.py` applies `task_time_limit=290` / `task_soft_time_limit=270` when `VERCEL` is set. A 600 s budget requires the Pro plan (ADR-0010)
+- [ ] Env vars (Production + Preview): `DATABASE_URL` (**direct** string — privileged, worker/checkpointer only), `AGENT_DATABASE_URL` (RLS-bound `app_agent` connection used by the gateway request path), `AGENT_PINNED_PEM_DIR=keys`, `AGENT_JWT_ISSUER`, `AGENT_JWT_AUDIENCE`, `OMNIROUTE_BASE_URL`, `OMNIROUTE_API_KEY`, optional `AGENT_PUBLISH_ENDPOINT`, `AGENT_PUBLIC_BASE_URL` (the deployed engine URL; `REDIS_URL` is not needed — `tasks.py` switches to Vercel Queues when `VERCEL` is set)
 - [ ] Web→engine auth (JWT-only since M2; the old `AGENT_API_TOKEN` shared secret no longer exists): register the web dispatcher's RS256 **public** key with the engine via `AGENT_JWKS_PATH` (JWKS document) or `AGENT_PINNED_PEM_DIR` (pinned PEM files) so tokens with `kid=internal-web` verify; keep `AGENT_JWT_ISSUER` and `AGENT_JWT_AUDIENCE` identical on both sides. Public key material is safe to commit to the repo; private keys are not
+- [ ] **Pinned PEMs must live inside the engine build context**: the engine project's Root Directory is `agent-engine/`, so `keys/internal-web.public.pem` at the repository root is never uploaded and the gateway would fail closed (503 on every dispatch). Commit the copy at `agent-engine/keys/internal-web.public.pem` and set `AGENT_PINNED_PEM_DIR=keys`; the path resolves from the project root, and `agent-engine/.vercelignore` does not exclude `keys/`. Confirm with `npm run preflight -- --probe` in Phase 4
 - [ ] Deploy and verify `GET <engine-url>/health` returns `{"status":"ok"}`
-- [ ] **Function duration**: raise the queue-triggered worker function's max duration to **≥ 600 s** (Pro plan) — `task_time_limit=600` / `task_soft_time_limit=540` in `agent_engine/tasks.py`. On Hobby, lower `task_time_limit` instead and redeploy.
+- [ ] **Function duration**: `agent-engine/vercel.json` pins the queue-triggered worker to `maxDuration: 300` and the gateway to `60` — the Hobby ceiling. Raising the budget (or moving to Pro for 600 s) means raising `task_time_limit` / `task_soft_time_limit` in `agent_engine/tasks.py` to match, otherwise the function is killed before the Celery limit fires (ADR-0010)
 
 ## Phase 4 — web on Vercel
 
-- [ ] In the Vercel dashboard: **Add New… → Project → Import** the same GitHub repository as a **second** project, set **Root Directory** to `web/`, Production branch `main`. Framework auto-detects as Next.js; Node 22 comes from `package.json` `engines` and `postinstall` runs `prisma generate` during dependency install
+- [ ] In the Vercel dashboard: **Add New… → Project → Import** `theblueprintnil/my-nil` as a **second** project, set **Root Directory** to `web/`, Production branch `main`. Framework auto-detects as Next.js; Node 22 comes from `package.json` `engines` and `postinstall` runs `prisma generate` during dependency install
 - [ ] Env vars (Production **and** Preview) — set these **before the first deploy**; the build fails fast without the critical tier (`src/lib/env.ts`):
   - Critical: `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`, `CLERK_SECRET_KEY` (Clerk **production** instance), `DATABASE_URL` + `DATABASE_URL_APP` (pooled strings; `app_user` user + `APP_DB_PASSWORD` password), `APP_DB_PASSWORD`
-  - App URLs: `NEXT_PUBLIC_APP_URL=https://<domain>`, `NEXT_PUBLIC_CLERK_SIGN_IN_URL=/login`, `NEXT_PUBLIC_CLERK_SIGN_UP_URL=/signup`
+  - App URLs: `NEXT_PUBLIC_APP_URL=https://app.<apex>` (use the `*.vercel.app` production URL for the very first deploy, then move to `app.<apex>` in Phase 5 — changing it needs a redeploy), `NEXT_PUBLIC_CLERK_SIGN_IN_URL=/login`, `NEXT_PUBLIC_CLERK_SIGN_UP_URL=/signup`
   - Agent orchestration (Studio dispatch): `AGENT_SERVICE_URL=<engine URL>`, `AGENT_JWT_ISSUER`, `AGENT_JWT_AUDIENCE`, `AGENT_INTERNAL_JWT_KEY` (inline RS256 private PEM — Vercel cannot mount key files; paste with newlines intact) **or** `AGENT_INTERNAL_JWT_KEY_PATH` (workstation/container filesystems only), `AGENT_INTERNAL_JWT_KEY_ID=internal-web`
-  - Reserved (app boots without them until billing/Supabase go live): `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY`, `STRIPE_PRICE_*`, `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`
+  - Reserved (app boots without them until billing/Supabase go live): `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY`, `STRIPE_PRICE_*`, `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SERVICE_ROLE_KEY`. Leave **every** `STRIPE_*` variable unset while billing is disabled (ADR-0011): an entirely unset Stripe set makes the preflight billing check report `skip`, while a partial set (for example only `STRIPE_SECRET_KEY`) turns that `skip` into a `fail` under `--prod`. Until Phase 6, `/api/billing/checkout` returns a 500 configuration error for lack of a configured price, so exclude the upgrade control from the Phase 7 smoke test
 - [ ] Deploy and confirm the production URL renders
 - [ ] Mirror the Vercel values into `web/.env` and run `npm run preflight --prod --probe` — zero FAIL
 
 ## Phase 5 — Clerk production
 
 - [ ] Create the Clerk production instance (keys landed in Phase 4)
-- [ ] Register the production domain
-- [ ] Add `https://<domain>/onboarding` to allowed redirect URLs
+- [ ] Register the production domain: `app.<apex>` for the web app and `agents.<apex>` for the engine (`AGENT_PUBLIC_BASE_URL`); add the two CNAME records Clerk issues, `clerk.<apex>` and `accounts.<apex>`
+- [ ] Add `https://app.<apex>/onboarding` (and `https://app.<apex>/app*`) to the Clerk allowed redirect URLs, and set `NEXT_PUBLIC_APP_URL=https://app.<apex>`
 - [ ] Redeploy web if keys changed in this phase
+- [ ] Confirm external A2A ingress stays disabled — the launch gate below covers internal web→engine dispatch only
 
-## Phase 6 — Stripe production
+## Phase 6 — Stripe production (deferred — billing disabled at launch)
 
+- [ ] **Deferred for the launch deploy.** Run this phase only when billing is switched on; until then every `STRIPE_*` variable stays unset (ADR-0011)
 - [ ] Create Starter / Growth / Premium products + prices; copy the `price_…` ids
 - [ ] Set `STRIPE_SECRET_KEY`, `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY`, `STRIPE_PRICE_*` in Vercel
 - [ ] Create the webhook endpoint `https://<domain>/api/stripe/webhook` with `customer.subscription.created/updated/deleted`, `invoice.payment_failed`, `customer.subscription.trial_will_end`
@@ -71,14 +83,18 @@ npm run preflight -- --prod       # enforce live keys (Clerk pk_/sk_live_, Strip
 - [ ] `/signup` → `/onboarding` → organization created, signed in as OWNER, 7-day DEMO entitlement
 - [ ] Studio dispatch reaches the engine; execution lands in `PENDING_APPROVAL` with a rendered approval card
 - [ ] Approve / request revision → resume task transitions the execution (Vercel Queues redelivery-safe)
-- [ ] `/app/settings/billing` upgrade → Checkout completes → entitlement updates from the verified webhook only
-- [ ] Stripe dashboard shows webhook deliveries returning 2xx
+- [ ] Billing-disabled behaviour holds: `/app/settings/billing` renders, and `/api/billing/checkout` returns the configuration error rather than a crash loop
+- [ ] _(once billing is enabled — deferred at launch)_ `/app/settings/billing` upgrade → Checkout completes → entitlement updates from the verified webhook only
+- [ ] _(once billing is enabled — deferred at launch)_ Stripe dashboard shows webhook deliveries returning 2xx
 
 ## Notes
 
 - The preflight script cannot read values stored in Vercel; keep the local `.env` mirrors in sync and use `--probe` to verify the deployed token pairing.
 - To run a classic Celery worker off-Vercel against the same queues, switch the broker to `vercel-poll://` (see `agent-engine/README.md`).
 - `npx prisma db seed` loads a demo tenant; leaving it out of production is the default.
+- Deploy from branch `main`. The `feat/agent-system` branch carries a root `vercel.json` (`services`) and a root `.vercelignore` that are **not** this topology: that ignore file excludes `agent-engine/` from the upload, and the `/api/(.*)` rewrite would shadow the web app's own route handlers (including `/api/stripe/webhook`). Keep both files off `main`; per-project config belongs inside each Root Directory (`agent-engine/vercel.json`).
+- Both projects are non-commercial Hobby projects until the plan changes (ADR-0010); Hobby's terms prohibit commercial use.
+- `DEPLOYMENT-PREVIEW.md` exists only on `feat/agent-system` and is a superseded CLI-era record containing live-looking credentials; never copy it onto `main`.
 
 ## A2A governance — staged major-track release gate
 
