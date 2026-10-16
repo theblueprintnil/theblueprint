@@ -1,0 +1,11 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "functions": {
+    "agent_engine/api.py": {
+      "maxDuration": 60
+    },
+    "worker.py": {
+      "maxDuration": 300
+    }
+  }
+}

@@ -21,8 +21,8 @@ celery_app = Celery(
 celery_app.conf.update(
     task_acks_late=True,
     task_reject_on_worker_lost=True,
-    task_time_limit=600,
-    task_soft_time_limit=540,
+    task_time_limit=290 if _on_vercel else 600,
+    task_soft_time_limit=270 if _on_vercel else 540,
     result_expires=86400,
     broker_connection_retry_on_startup=True,
     task_serializer="json",

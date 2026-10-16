@@ -24,6 +24,7 @@ playwright/.cache/
 
 # JWT keys (private keys only - public keys are committed)
 keys/*.private.pem
+agent-engine/keys/*.private.pem
 
 # TypeScript build info
 *.tsbuildinfo
@@ -49,3 +50,4 @@ Desktop.ini
 
 # Local-only deploy notes (holds live credentials - never commit)
 VERCEL-DEPLOYMENT.md
+DEPLOYMENT-PREVIEW.md
