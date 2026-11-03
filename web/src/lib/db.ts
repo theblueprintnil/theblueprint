@@ -17,7 +17,6 @@ function ensureEnv(): void {
 export const prismaAuth =
   globalForDb.prismaAuth ??
   (() => {
-    ensureEnv()
     const client = new PrismaClient({
       log: process.env.NODE_ENV === 'development' ? ['error', 'warn'] : ['error'],
     })
