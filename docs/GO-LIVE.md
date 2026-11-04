@@ -53,6 +53,7 @@ npm run preflight -- --prod       # enforce live keys (Clerk pk_/sk_live_, https
 ## Phase 4 — web on Vercel
 
 - [ ] In the Vercel dashboard: **Add New… → Project → Import** `theblueprintnil/my-nil` as a **second** project, set **Root Directory** to `web/`, Production branch `main`. Framework auto-detects as Next.js; Node 22 comes from `package.json` `engines` and `postinstall` runs `prisma generate` during dependency install
+- [ ] Leave **Build Command / Output Directory / Install Command on auto** — never set Output Directory to `Next.js`: the Next.js builder writes to `.next`, and a dashboard override (which outranks `web/vercel.json`) makes the deploy fail with "output directory not found" **after** a successful build. `web/vercel.json` pins `"framework": "nextjs"` as a fresh-import guard only
 - [ ] Env vars (Production **and** Preview) — set these **before the first deploy**; the build fails fast without the critical tier (`src/lib/env.ts`):
   - Critical: `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`, `CLERK_SECRET_KEY` (Clerk **production** instance), `DATABASE_URL` + `DATABASE_URL_APP` (pooled strings; `app_user` user + `APP_DB_PASSWORD` password), `APP_DB_PASSWORD`
   - App URLs: `NEXT_PUBLIC_APP_URL=https://app.<apex>` (use the `*.vercel.app` production URL for the very first deploy, then move to `app.<apex>` in Phase 5 — changing it needs a redeploy), `NEXT_PUBLIC_CLERK_SIGN_IN_URL=/login`, `NEXT_PUBLIC_CLERK_SIGN_UP_URL=/signup`

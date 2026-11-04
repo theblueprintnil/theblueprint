@@ -9,6 +9,7 @@ All notable changes to this project are documented here. The format follows
 ### Fixed
 
 - Vercel `next build` failure ("Failed to collect page data for /api/deals"): `web/src/lib/env.ts` `validateEnv()` now returns early while Next.js collects page data (`NEXT_PHASE=phase-production-build`), and `web/src/lib/db.ts` no longer validates env inside the module-scope `prismaAuth` initializer (validation runs on first database use inside `runScoped`). A missing critical variable now fails the affected request at runtime instead of failing the whole deployment build. Regression test added in `web/src/lib/__tests__/env.test.ts`.
+- Vercel deploy failure (`The Next.js output directory "Next.js" was not found`): root cause was a dashboard **Output Directory override** on the web project, not the repository (Root Directory `web/` was already correct). Guarded fresh imports with `web/vercel.json` pinning `"framework": "nextjs"`, and `docs/GO-LIVE.md` Phase 4 now requires Build Command / Output Directory / Install Command to stay on **auto** — dashboard overrides outrank `vercel.json`, so clearing the override in the dashboard remains mandatory.
 
 ### Added
 

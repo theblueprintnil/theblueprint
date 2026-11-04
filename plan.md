@@ -41,3 +41,18 @@ Date: 2026-10-19. Scope: local workstation files only. No tracked files change; 
 ### Deploy action still required (dashboard)
 
 - In the Vercel project importing theblueprintnil/my-nil, set DATABASE_URL, DATABASE_URL_APP, APP_DB_PASSWORD for Production, Preview, and Development; verify both Clerk keys are present for all three environments. Without these the build passes but DB-touching requests 500 at runtime.
+
+## 2026-11-04 — Vercel deploy failure: output directory "Next.js"
+
+### Root cause
+
+- Deploy failed with `The Next.js output directory "Next.js" was not found at "/vercel/path0/web/Next.js"`. The @vercel/next builder completed `next build` (exit 0) but was configured to collect output from a folder literally named `Next.js` instead of `.next`. The path confirms Root Directory `web/` is correct; the bad value is a dashboard **Output Directory override** — dashboard state outside version control (the exact ADR-0008 fresh-import trade-off). Ruled out: Turborepo (no turbo.json exists), repo config (no root or `web/` vercel.json set outputDirectory; `next.config.ts` has no `distDir`), build failure (this error fires post-build at output collection, and the env-validation build failure was already fixed in c9f747f).
+
+### Fix
+
+- Dashboard (user): Settings → General → Build & Development Settings → clear the Output Directory override (and Build Command / Install Command back to auto), Framework Preset Next.js, Root Directory web, then redeploy.
+- Repo hardening: `web/vercel.json` pins `"framework": "nextjs"` (fresh-import guard); `docs/GO-LIVE.md` Phase 4 warns that overrides must stay on auto because dashboard overrides outrank `vercel.json`; CHANGELOG entry added.
+
+### Validation
+
+- `web/vercel.json` parses as JSON (ConvertFrom-Json); `git diff --stat` reviewed before commit.
