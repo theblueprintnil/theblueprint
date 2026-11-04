@@ -19,3 +19,25 @@ Date: 2026-10-19. Scope: local workstation files only. No tracked files change; 
 - web/.env NEXT_PUBLIC_SUPABASE_URL points at project xtirahfgkjmsvasekpyu while the bootstrapped database is ntbtiqznrkxgdoxtrswc. Storage/realtime SDK calls hit the wrong project until confirmed. Needs Supabase console confirmation before Phase 4.
 - git push defaults to new-origin (theblueprintnil/theblueprint), not the deploy repo nil-origin (theblueprintnil/my-nil).
 - Clerk reset 2026-10-19: linked to claimed app "My NIL" (app_3KvEVsF53o41CILDiiqHbF1O4ct); fresh dev keys in web/.env.local. Production instance/keys still unconfigured (blocks Phase 4 --prod). See .cline/memory/clerk-my-nil-relink-2026-10-19.md.
+
+## 2026-11-04 — Vercel build fix: env validation at build time
+
+### Root cause of the 18:24 Vercel build failure (Failed to collect page data for /api/deals)
+
+- The pushed main (theblueprintnil/my-nil at 5725c22) still called ensureEnv() inside the module-scope prismaAuth IIFE (db.ts:20:5), so page-data collection during `next build` ran validateEnv() and threw MissingEnvironmentVariablesError because at least one critical env var was missing in the Vercel project (log showed one missing entry).
+
+### Fix
+
+- web/src/lib/env.ts: validateEnv() returns early when process.env.NEXT_PHASE === 'phase-production-build'.
+- web/src/lib/db.ts (1432c80, unpushed until now): ensureEnv() removed from the prismaAuth IIFE; validation runs lazily in runScoped() on first database use.
+- Regression test added in web/src/lib/__tests__/env.test.ts (build-phase guard).
+
+### Validation
+
+- npm run typecheck -> clean.
+- npm test -> 177 passed, 8 skipped, 0 failed.
+- Simulated Vercel failure (DATABASE_URL / DATABASE_URL_APP / APP_DB_PASSWORD blanked via process env; process env overrides .env files in Next.js): `npm run build` succeeds, all routes collected, no MissingEnvironmentVariablesError.
+
+### Deploy action still required (dashboard)
+
+- In the Vercel project importing theblueprintnil/my-nil, set DATABASE_URL, DATABASE_URL_APP, APP_DB_PASSWORD for Production, Preview, and Development; verify both Clerk keys are present for all three environments. Without these the build passes but DB-touching requests 500 at runtime.

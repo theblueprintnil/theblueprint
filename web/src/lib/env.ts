@@ -161,6 +161,9 @@ export class MissingEnvironmentVariablesError extends Error {
 }
 
 export function validateEnv(env: Record<string, string | undefined> = process.env): void {
+  if (process.env.NEXT_PHASE === 'phase-production-build') {
+    return
+  }
   const { missingCritical } = collectEnvIssues(env)
   if (missingCritical.length > 0) {
     throw new MissingEnvironmentVariablesError(missingCritical)

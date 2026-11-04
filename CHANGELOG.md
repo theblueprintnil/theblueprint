@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased] — 2026-09-30
 
+### Fixed
+
+- Vercel `next build` failure ("Failed to collect page data for /api/deals"): `web/src/lib/env.ts` `validateEnv()` now returns early while Next.js collects page data (`NEXT_PHASE=phase-production-build`), and `web/src/lib/db.ts` no longer validates env inside the module-scope `prismaAuth` initializer (validation runs on first database use inside `runScoped`). A missing critical variable now fails the affected request at runtime instead of failing the whole deployment build. Regression test added in `web/src/lib/__tests__/env.test.ts`.
+
 ### Added
 
 - Minimal Supabase SDK integration for storage and realtime only: `@supabase/supabase-js` added to `web/`, with browser (publishable key) and server (service-role key) client factories in `web/src/lib/supabase/sdk.ts` and unit tests in `web/src/lib/__tests__/supabase-sdk.test.ts`. Relational data still flows through the Prisma facade and Clerk remains the sole auth provider.
