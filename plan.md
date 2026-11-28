@@ -56,3 +56,62 @@ Date: 2026-10-19. Scope: local workstation files only. No tracked files change; 
 ### Validation
 
 - `web/vercel.json` parses as JSON (ConvertFrom-Json); `git diff --stat` reviewed before commit.
+
+## 2026-11-28 — Vercel deployment readiness validation (full gate run)
+
+### Gates run from web/ (Node v22.22.3, no dev server running)
+
+| Gate | Result |
+|---|---|
+| `npm run typecheck` | 0 errors |
+| `npm run lint` | 0 errors |
+| `npm test` (vitest) | 177 passed / 8 skipped / 0 failed |
+| `npm run build` | exit 0, 41 routes collected |
+| Vercel failure-condition reproduction (DATABASE_URL / DATABASE_URL_APP / APP_DB_PASSWORD blanked via process env) | exit 0 — the 2026-11-04 build crash cannot recur (NEXT_PHASE build guard works) |
+| `npm run e2e` (Playwright, chromium) | 3/3 passed — after fixing a local browser revision mismatch (`npx playwright install chromium`; required headless-shell v1234, only 1200/1208/1243 were installed) |
+| `npm run preflight` (offline) | **1 FAIL** — password embedded in DATABASE_URL_APP (30 chars) differs from APP_DB_PASSWORD (19 chars) |
+| `npm run preflight --connect` | 3 connect FAILs — database unreachable |
+| agent-engine pytest (`.venv`) | 68 passed / 1 skipped, 2 benign warnings |
+
+### New blocker found: both Supabase projects are gone
+
+- DNS for `ntbtiqznrkxgdoxtrswc.supabase.co` and `xtirahfgkjmsvasekpyu.supabase.co` returns no A/AAAA records both locally and via Google DNS (8.8.8.8), while `supabase.co` itself resolves (76.76.21.21) and the shared pooler TCP 6543 is reachable. Both projects are deleted/deprovisioned; this is not a local network outage.
+- Consequence: a Vercel deploy today would build green but every DB-backed route would 500 at runtime. GO-LIVE Phase 1 must be redone: provision Supabase, bootstrap schema (Prisma path, not supabase/migrations), run db:rls, then set DATABASE_URL / DATABASE_URL_APP / APP_DB_PASSWORD and NEXT_PUBLIC_SUPABASE_URL / NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY in the Vercel dashboard for all environments.
+
+### Env pairing drift (web/.env)
+
+- APP_DB_PASSWORD is 19 chars; the password embedded in DATABASE_URL_APP is 30 chars; unequal even after URL-decoding. With the database deleted the authoritative value is unknowable — reconcile both values when the new project is provisioned (db:rls applies APP_DB_PASSWORD to the app_user role; DATABASE_URL_APP must embed the same password).
+
+### Verdict
+
+- Code and build pipeline: deploy-ready (all code gates green; both prior Vercel failure modes are regression-tested).
+- Runtime: NOT ready — database backend deleted, local env values stale, cf1de52 (vercel.json framework pin) still unpushed to nil-origin (theblueprintnil/my-nil, the repo Vercel imports; local main is ahead 6 / behind 4 of new-origin), Clerk development keys only, Stripe intentionally off (preflight SKIP).
+
+### Other observations
+
+- Dev-server log during e2e shows Clerk warnings that /signup and /login are not catch-all routes (Clerk recommends `/signup/[[...rest]]/page.tsx`); tests still pass. Low priority.
+- Preflight warnings are unchanged from previous sessions (AGENT_SERVICE_TOKEN, AGENT_PUBLISH_ENDPOINT, NEXT_PUBLIC_APP_URL unset).
+
+## 2026-11-28 (later) — Supabase project restored: Phases 1–2 complete, workstation gates green
+
+### Restoration verified
+
+- The `ntbtiqznrkxgdoxtrswc` project was paused, not deleted; the user restored it. Authoritative Cloudflare NS (christina/neil.ns.cloudflare.com), 1.1.1.1, and 9.9.9.9 all answer `db.ntbtiqznrkxgdoxtrswc.supabase.co` with A records 172.64.149.246 / 104.18.38.10 (Cloudflare proxy, no AAAA — the pre-restore IPv6-only shape is gone). Google 8.8.8.8 served a stale NXDOMAIN during the session.
+- Schema fully intact: 22 public tables (a2a_audit_entries … usage_events), 66 pg_policies, roles app_user / app_agent / blueprint_admin all present. GO-LIVE Phase 1 (provision) and Phase 2 (schema + RLS bootstrap) need no rework.
+- Live connects via pooler 6543: blueprint_admin PASS, app_user PASS, app_agent PASS. The password embedded in DATABASE_URL_APP / AGENT_DATABASE_URL is the authoritative role password.
+
+### Changes
+
+- web/.env APP_DB_PASSWORD updated to match the password embedded in DATABASE_URL_APP (the 19-char value was stale). Offline preflight now reports zero FAIL (11 pass / 3 warn / 1 skip).
+- web/scripts/db-verify.ts and web/scripts/db-session-check.ts were one-off verification scripts — created, run, and deleted (not committed).
+
+### Direct 5432 caveat (changed shape)
+
+- `db.ntbtiqznrkxgdoxtrswc.supabase.co:5432` is unreachable from this workstation: the hostname now resolves to Cloudflare proxy IPs that serve 443 but not 5432 from this network. Outbound 5432 is not blocked locally — the session-mode pooler at aws-0-us-east-1.pooler.supabase.com:5432 (AWS) connects and authenticates blueprint_admin. Whether Vercel can reach the direct endpoint is unverified until the Phase 3 deploy; the proven engine fallback is the session-mode pooler string `postgresql://blueprint_admin.ntbtiqznrkxgdoxtrswc:<password>@aws-0-us-east-1.pooler.supabase.com:5432/postgres` (adopting it would require deliberately relaxing the isPoolerUrl direct-only check in web/src/lib/preflight.ts — a convention change, not made here).
+- `preflight --connect` therefore still shows the single documented engine-direct FAIL locally; every other check passes.
+
+### Remaining before Phase 3 (Vercel console)
+
+- Push cf1de52 and this session's docs commit to nil-origin (theblueprintnil/my-nil) — done at the end of this session.
+- Clerk production instance keys (GO-LIVE Phase 4 critical tier; development keys only today).
+- Decide NEXT_PUBLIC_SUPABASE_URL / NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: they still point at the deleted xtirahfgkjmsvasekpyu project; the restored project's publishable key must come from the Supabase console if storage/realtime are wanted.
