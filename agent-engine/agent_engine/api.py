@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 from fastapi import FastAPI, Header, HTTPException
@@ -171,8 +172,15 @@ def _task_view(row: dict) -> dict:
     }
 
 
+def _public_base_url() -> str:
+    vercel_host = os.environ.get("VERCEL_PROJECT_PRODUCTION_URL", "").strip()
+    if vercel_host:
+        return f"https://{vercel_host.strip('/')}"
+    return _settings.agent_public_base_url.strip().rstrip("/")
+
+
 def _agent_card() -> A2AAgentCard:
-    base = _settings.agent_public_base_url.rstrip("/")
+    base = _public_base_url()
     return A2AAgentCard(
         id="blueprint-nil-agent",
         name="Blueprint NIL Content Agent",

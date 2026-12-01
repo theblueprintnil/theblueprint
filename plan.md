@@ -157,3 +157,10 @@ Date: 2026-10-19. Scope: local workstation files only. No tracked files change; 
 - User set Vercel Authentication to Disabled (the Password Protection toggle had been the one changed first). Live verification then PASSED against `https://my-nil-agent-engine-my-nil-4647.vercel.app`: `/health` 200 `{"status":"ok"}`; `/` 200 service descriptor (fix b73beab live); `/agent/card` 200; unauthenticated `POST /agent/run` 401 "Missing bearer token." (JWT fail-closed armed). Phase 3 functionally verified; GO-LIVE Phase 3 remaining: set `AGENT_PUBLIC_BASE_URL` (card `url` field currently the unset-default placeholder), redeploy, confirm worker maxDuration 300, then Phase 4.
 - Probe gotcha recorded: PowerShell 5.1 strips quotes from curl `-d` JSON bodies (causes 422 instead of 401); use `-d @file` for manual probes.
 - AGENT_PUBLIC_BASE_URL follow-up: the first saved value was `https://blueprint-agent-engine.vercel.app` (the pyproject package name — not a real host; the code default would have shown localhost:8100, proving the var was read). Corrected to the production alias; the corrected deployment initially landed off the production alias, so a fresh production deploy was triggered from main to converge the alias.
+
+### AGENT_PUBLIC_BASE_URL — root-caused and made deployment-independent (2026-12-01)
+
+- The corrected Production value never reached the promoted deployment: a push to main and the `*-git-main-*` branch alias both still served the card with the OLD host (`https://blueprint-agent-engine.vercel.app/agent`), so env-var edits were not converging the alias.
+- Fix: `_public_base_url()` in `agent-engine/agent_engine/api.py` now prefers Vercel's `VERCEL_PROJECT_PRODUCTION_URL` (system-injected, always the project's production host) and falls back to `AGENT_PUBLIC_BASE_URL` for self-host/local. The card is self-correcting on any new deployment; the env var becomes an override only (e.g. custom domain).
+- Verified locally: agent-engine pytest 71 passed / 1 skipped, exit 0 (new test `test_agent_card_uses_vercel_production_host`).
+

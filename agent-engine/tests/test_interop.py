@@ -240,6 +240,12 @@ def test_well_known_card_matches_contract(client):
     assert client.get("/agent/card").json() == card
 
 
+def test_agent_card_uses_vercel_production_host(client, monkeypatch):
+    monkeypatch.setenv("VERCEL_PROJECT_PRODUCTION_URL", "my-nil-agent-engine-my-nil-4647.vercel.app")
+    card = client.get("/agent/card").json()
+    assert card["url"] == "https://my-nil-agent-engine-my-nil-4647.vercel.app/agent"
+
+
 def test_service_root_describes_gateway(client):
     response = client.get("/")
     assert response.status_code == 200

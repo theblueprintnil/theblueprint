@@ -19,3 +19,11 @@
 - Phase 4: import the web project (Root Directory `web/`, Build/Output/Install on auto) → set the critical env tier + `AGENT_INTERNAL_JWT_KEY` (inline PEM) + `NEXT_PUBLIC_APP_URL` → deploy.
 - Post-deploy: mirror values into `web/.env`, `npm run preflight -- --probe` (zero FAIL), Phase 7 smoke test.
 - Deferred: Clerk production instance keys (Phase 5), Supabase publishable key refresh (local values point at deleted project `xtirahfgkjmsvasekpyu` — leave unset), Stripe (Phase 6, ADR-0011).
+
+## Engine agent-card URL: made deployment-independent (2026-12-01)
+
+- Symptom: after correcting `AGENT_PUBLIC_BASE_URL` to the production alias, `/agent/card` kept advertising the old placeholder host `https://blueprint-agent-engine.vercel.app` on both `my-nil-agent-engine-my-nil-4647.vercel.app` and the `*-git-main-*` branch alias. Env edits do not retroactively apply to promoted deployments, and pushes to main were not converging the alias.
+- Fix: `_public_base_url()` prefers `VERCEL_PROJECT_PRODUCTION_URL` (Vercel-injected per project, no scheme → prefix `https://`) and falls back to `AGENT_PUBLIC_BASE_URL`. Result: the card is correct on any new deployment and the env var is an override only (custom domains).
+- Verification: `agent-engine` pytest 71 passed / 1 skipped (exit 0), including the new `test_agent_card_uses_vercel_production_host`.
+- Lesson: never trust an env-var-only value for self-describing metadata (agent card, `.well-known`); derive it from the platform's own request/host signals so it cannot go stale.
+
