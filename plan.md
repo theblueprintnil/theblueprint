@@ -132,3 +132,17 @@ Date: 2026-10-19. Scope: local workstation files only. No tracked files change; 
 - agent-engine/.env `OMNIROUTE_BASE_URL` is a localhost dev proxy (http://localhost:20128/v1); the worksheet pins https://api.omniroute.ai/v1 and flags `OMNIROUTE_API_KEY` for review before deploy.
 - Clerk keys are dev (pk_test/sk_test): deployable for the redeploy, but GO-LIVE Phase 5 (production instance) is required before real users.
 - Supabase publishable key still points at the deleted xtirahfgkjmsvasekpyu project; the worksheet says leave those vars unset.
+
+## 2026-12-01 (later) — agent-engine root-404 diagnosis and fix
+
+### Symptom and diagnosis
+
+- Fresh Phase 3 engine deploy reported `{"detail":"Not Found"}`: FastAPI's default 404 body — the deploy built, booted, and served the request, but no route matched the visited path. Vercel's Python FastAPI preset (pyproject `[tool.vercel] entrypoint = "agent_engine.api:app"`) routes every request to the app with the original path (official runtime docs verified 2026-12-01; no rewrites needed; `vercel.json` `functions` keys match the entrypoint file path as documented). The gateway registered `/health`, `/.well-known/agent.json`, `/agent/card`, `POST /agent/run|/agent/resume|/agent/task` — and no `GET /`. Vercel's deploy success screen and dashboard links point at the ROOT URL, which FastAPI 404'd by design; `/health` was expected to serve `{"status":"ok"}` all along.
+
+### Fix
+
+- `GET /` service descriptor added to `agent_engine/api.py` (service, version, health, agentCard), with `test_service_root_describes_gateway` in `tests/test_interop.py`, README routes list, and a CHANGELOG Fixed entry. Engine pytest exit 0 including the new test.
+
+### Outstanding
+
+- Live verification of the deployed engine (`GET /health`, `GET /agent/card`, unauthenticated `POST /agent/run` expecting 401) — the Vercel CLI token is expired (`vercel whoami` → Not authorized; CLI 59.5.0 also wants an update), so the deployment URL must come from the user. Then `AGENT_PUBLIC_BASE_URL` + redeploy, worker maxDuration 300 confirmation in the dashboard (2026-10-16 caveat), and Phase 4 (web import).

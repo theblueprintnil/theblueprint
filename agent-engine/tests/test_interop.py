@@ -240,6 +240,15 @@ def test_well_known_card_matches_contract(client):
     assert client.get("/agent/card").json() == card
 
 
+def test_service_root_describes_gateway(client):
+    response = client.get("/")
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["service"] == "blueprint-agent-gateway"
+    assert payload["health"] == "/health"
+    assert payload["agentCard"] == "/agent/card"
+
+
 def test_missing_token_is_rejected(client, store):
     assert client.post("/agent/task", json={"jsonrpc": "2.0", "id": 1, "method": "task.get", "params": {}}).status_code == 401
 

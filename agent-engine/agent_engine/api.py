@@ -223,6 +223,16 @@ def _agent_card() -> A2AAgentCard:
     )
 
 
+@app.get("/")
+def service_root() -> dict:
+    return {
+        "service": "blueprint-agent-gateway",
+        "version": app.version,
+        "health": "/health",
+        "agentCard": "/agent/card",
+    }
+
+
 @app.get("/health")
 def health() -> dict:
     return {"status": "ok"}

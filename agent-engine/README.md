@@ -11,7 +11,7 @@ LangGraph + Celery orchestration for The Blueprint NIL content generation, compl
 - `agent_engine/store.py` — tenant-scoped PostgreSQL persistence (status machine, hash-chained `A2AAuditEntry` ledger, RLS-bound `app_agent` request sessions).
 - `agent_engine/agents_workflow.py` — LangGraph graph with Content, Compliance, HITL pause, and Publisher nodes.
 - `agent_engine/tasks.py` — Celery tasks `run_nil_generation_pipeline` and `resume_nil_pipeline_after_approval` with redelivery-safe status guards.
-- `agent_engine/api.py` — FastAPI JSON-RPC 2.0 gateway: `/.well-known/agent.json` card, `agent.run`, `agent.resume`, and `task.get` / `task.cancel` on `/agent/task`.
+- `agent_engine/api.py` — FastAPI JSON-RPC 2.0 gateway: service descriptor at `/`, `/.well-known/agent.json` card, `agent.run`, `agent.resume`, and `task.get` / `task.cancel` on `/agent/task`.
 - `worker.py` — subscriber entrypoint re-exporting the Celery app for Vercel.
 
 ## Run locally (Redis broker)
