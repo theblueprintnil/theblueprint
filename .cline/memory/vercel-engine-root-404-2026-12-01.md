@@ -17,3 +17,9 @@
 ## Remaining
 
 - User to confirm live: `GET /health` → `{"status":"ok"}`, `GET /agent/card`, unauthenticated `POST /agent/run` → 401. Then set `AGENT_PUBLIC_BASE_URL` and redeploy; confirm the worker function shows maxDuration 300 in the dashboard (2026-10-16 caveat). Then Phase 4 (web import) per the worksheet.
+
+## Update — same day (live probe of the deployed engine)
+
+- Engine project facts: name `my-nil-agent-engine`, team `my-nil-4647`. User-supplied deployment URL: `https://my-nil-agent-engine-abt0aod3q-my-nil-4647.vercel.app`. Team-scoped production alias exists: `https://my-nil-agent-engine-my-nil-4647.vercel.app` (this is the stable URL for `AGENT_SERVICE_URL` / `AGENT_PUBLIC_BASE_URL`; deployment-hash URLs change every deploy). The global `my-nil-agent-engine.vercel.app` returns DEPLOYMENT_NOT_FOUND from the edge — do not use it.
+- **Vercel Deployment Protection is ON for production on the fresh import**: anonymous `GET /health` and the production alias return 302 "Protected by Vercel Authentication"; unauthenticated `POST /agent/run` returns Vercel's protection 401 JSON (not FastAPI's auth 401 — distinguishable by body shape). This blocks anonymous verification, `preflight --probe`, and the web app's server-to-server dispatch in Phase 4. Fix: dashboard Settings → Deployment Protection → Disabled (or preview-only). The user's browser passes SSO, which is why they saw FastAPI's 404 at `/` directly.
+- Fix commit `b73beab` (root service descriptor) pushed to nil-origin; the push auto-redeploys the GitHub-connected engine project.

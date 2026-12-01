@@ -146,3 +146,8 @@ Date: 2026-10-19. Scope: local workstation files only. No tracked files change; 
 ### Outstanding
 
 - Live verification of the deployed engine (`GET /health`, `GET /agent/card`, unauthenticated `POST /agent/run` expecting 401) — the Vercel CLI token is expired (`vercel whoami` → Not authorized; CLI 59.5.0 also wants an update), so the deployment URL must come from the user. Then `AGENT_PUBLIC_BASE_URL` + redeploy, worker maxDuration 300 confirmation in the dashboard (2026-10-16 caveat), and Phase 4 (web import).
+
+### Live probe update (same day)
+
+- Engine project: `my-nil-agent-engine` (team `my-nil-4647`). Stable production alias for `AGENT_SERVICE_URL` / `AGENT_PUBLIC_BASE_URL`: `https://my-nil-agent-engine-my-nil-4647.vercel.app` (deployment-hash URLs rotate; the global `my-nil-agent-engine.vercel.app` is unassigned — DEPLOYMENT_NOT_FOUND).
+- **New blocker found: Vercel Deployment Protection is enabled for production on the fresh import.** Anonymous requests (including the web app's future server-to-server dispatch and `preflight --probe`) get 302/401 "Protected by Vercel Authentication". The user's logged-in browser passes SSO — consistent with them seeing FastAPI's raw 404 at `/`. Required console fix: Settings → Deployment Protection → Disabled (or preview-only); the engine's JWT auth is the intended protection. Verification curls are blocked until this is changed.
