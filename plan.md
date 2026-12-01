@@ -115,3 +115,20 @@ Date: 2026-10-19. Scope: local workstation files only. No tracked files change; 
 - Push cf1de52 and this session's docs commit to nil-origin (theblueprintnil/my-nil) — done at the end of this session.
 - Clerk production instance keys (GO-LIVE Phase 4 critical tier; development keys only today).
 - Decide NEXT_PUBLIC_SUPABASE_URL / NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: they still point at the deleted xtirahfgkjmsvasekpyu project; the restored project's publishable key must come from the Supabase console if storage/realtime are wanted.
+
+## 2026-12-01 — Vercel redeploy readiness (no code changes)
+
+### Gates re-verified at main 3f83b85 (clean tree, in sync with nil-origin)
+
+- web: typecheck 0 errors, lint 0 errors, vitest 177 passed / 8 skipped / 0 failed, `next build` exit 0, offline preflight 9 pass / 3 warn / 0 fail / 1 skip.
+- agent-engine: pytest exit 0.
+
+### Deliverable
+
+- `VERCEL-DEPLOYMENT.md` (gitignored, live credentials) regenerated as the fresh-import worksheet for GO-LIVE Phases 3-4: exact env var values for both Vercel projects (assembled from local .env files and the private PEM without exposing secrets), dashboard settings guards (Build/Output/Install stay on auto — never set Output Directory), the inline private PEM for `AGENT_INTERNAL_JWT_KEY`, the session-pooler fallback string for the engine direct-DB risk, and post-deploy `preflight --probe` + smoke-test steps. Verdict recorded: nothing in the repo blocks the redeploy; both Vercel projects are fresh imports with empty env config until the worksheet values are entered.
+
+### Flagged
+
+- agent-engine/.env `OMNIROUTE_BASE_URL` is a localhost dev proxy (http://localhost:20128/v1); the worksheet pins https://api.omniroute.ai/v1 and flags `OMNIROUTE_API_KEY` for review before deploy.
+- Clerk keys are dev (pk_test/sk_test): deployable for the redeploy, but GO-LIVE Phase 5 (production instance) is required before real users.
+- Supabase publishable key still points at the deleted xtirahfgkjmsvasekpyu project; the worksheet says leave those vars unset.
