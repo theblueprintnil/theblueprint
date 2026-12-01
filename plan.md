@@ -151,3 +151,8 @@ Date: 2026-10-19. Scope: local workstation files only. No tracked files change; 
 
 - Engine project: `my-nil-agent-engine` (team `my-nil-4647`). Stable production alias for `AGENT_SERVICE_URL` / `AGENT_PUBLIC_BASE_URL`: `https://my-nil-agent-engine-my-nil-4647.vercel.app` (deployment-hash URLs rotate; the global `my-nil-agent-engine.vercel.app` is unassigned — DEPLOYMENT_NOT_FOUND).
 - **New blocker found: Vercel Deployment Protection is enabled for production on the fresh import.** Anonymous requests (including the web app's future server-to-server dispatch and `preflight --probe`) get 302/401 "Protected by Vercel Authentication". The user's logged-in browser passes SSO — consistent with them seeing FastAPI's raw 404 at `/`. Required console fix: Settings → Deployment Protection → Disabled (or preview-only); the engine's JWT auth is the intended protection. Verification curls are blocked until this is changed.
+
+### Resolution (same day)
+
+- User set Vercel Authentication to Disabled (the Password Protection toggle had been the one changed first). Live verification then PASSED against `https://my-nil-agent-engine-my-nil-4647.vercel.app`: `/health` 200 `{"status":"ok"}`; `/` 200 service descriptor (fix b73beab live); `/agent/card` 200; unauthenticated `POST /agent/run` 401 "Missing bearer token." (JWT fail-closed armed). Phase 3 functionally verified; GO-LIVE Phase 3 remaining: set `AGENT_PUBLIC_BASE_URL` (card `url` field currently the unset-default placeholder), redeploy, confirm worker maxDuration 300, then Phase 4.
+- Probe gotcha recorded: PowerShell 5.1 strips quotes from curl `-d` JSON bodies (causes 422 instead of 401); use `-d @file` for manual probes.
