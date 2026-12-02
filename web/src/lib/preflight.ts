@@ -65,12 +65,8 @@ function dbDatabase(url: URL): string {
   return url.pathname.replace(/^\//, '')
 }
 
-function isPoolerUrl(url: URL): boolean {
-  return (
-    url.port === '6543' ||
-    url.searchParams.get('pgbouncer') === 'true' ||
-    /pooler\./i.test(url.hostname)
-  )
+function isTransactionPoolerUrl(url: URL): boolean {
+  return url.port === '6543' || url.searchParams.get('pgbouncer') === 'true'
 }
 
 function supabaseProjectRef(url: URL): string | null {
@@ -217,7 +213,7 @@ export function checkEngineDirectConnection(env: PreflightEnvSource): PreflightR
       detail: 'engine DATABASE_URL is missing or not a parsable URL',
     }
   }
-  if (isPoolerUrl(engine)) {
+  if (isTransactionPoolerUrl(engine)) {
     return {
       id: 'engine-direct',
       label,

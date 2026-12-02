@@ -164,3 +164,105 @@ Date: 2026-10-19. Scope: local workstation files only. No tracked files change; 
 - Fix: `_public_base_url()` in `agent-engine/agent_engine/api.py` now prefers Vercel's `VERCEL_PROJECT_PRODUCTION_URL` (system-injected, always the project's production host) and falls back to `AGENT_PUBLIC_BASE_URL` for self-host/local. The card is self-correcting on any new deployment; the env var becomes an override only (e.g. custom domain).
 - Verified locally: agent-engine pytest 71 passed / 1 skipped, exit 0 (new test `test_agent_card_uses_vercel_production_host`).
 
+
+
+## 2026-12-02 — agent-engine "Internal Server Error": root cause and fix
+
+### Root cause (reproduced live from this workstation)
+
+- `AGENT_DATABASE_URL` ended in `?pgbouncer=true` (a Prisma-only keyword). psycopg 3 / libpq rejects it: `invalid URI query parameter: "pgbouncer"` -> every pooled connect fails -> `PoolTimeout` after 30 s -> unhandled -> FastAPI plain-text 500. The 2026-12-01 live checks only hit routes that touch neither the database nor Celery. The same DSN with the parameter stripped connects as `app_agent`.
+- The live database `ntbtiqznrkxgdoxtrswc` carries ONLY the snake_case `supabase/migrations` schema (22 tables). Every PascalCase Prisma table the web app and `store.py` query is missing (`to_regclass` NULL) and no `app_agent` policies exist, so the 2026-11-28 "Phase 2 needs no rework" note verified the wrong schema track. ADR-0009 already rejects reusing such a project.
+- `blueprint_admin`, `app_user`, and `app_agent` are all `rolsuper=false, rolbypassrls=false`; only local Docker's `postgres` superuser ever bypassed RLS.
+
+### Code defects found
+
+1. `store.py`: `get_execution`, `get_task`, `_expect_updated`, `persist_pending_approval`, `mark_published`, `mark_failed` used `self._pool.connection()` directly -> `PoolClosed` on the never-opened worker pools, and no `app.current_org_id` -> RLS hides every row (409 on dispatch, silent no-op in the worker).
+2. Worker stores (`tasks.py`, `agents_workflow.py`) used the `blueprint_admin` DSN, which is not RLS-bypassing on Supabase.
+3. No exception mapping for psycopg/pool errors -> opaque 500s; no readiness check covering the database and key candidates.
+4. `CELERY_TASK_ALWAYS_EAGER` was read into settings but never applied to Celery.
+5. `rls.sql`: no `app_agent` policy on `"AuditLog"` although the engine dual-writes it as `app_agent`.
+
+### Changes
+
+- `agent_engine/config.py`: `normalize_dsn()` strips Prisma-only query params (`pgbouncer`, `schema`, `connection_limit`, `pool_timeout`, `socket`, `socket_timeout`, `engine_type`) from both DSNs via a pydantic `field_validator`.
+- `agent_engine/store.py`: `org_transaction(organization_id, timeout=None)` is the single pool consumer; every read/write opens the pool, runs inside a transaction, and sets `app.current_org_id`.
+- `agent_engine/tasks.py`, `agents_workflow.py`: worker store is `Store.request_store` (RLS-bound `app_agent`); `DATABASE_URL` is used only by the LangGraph checkpointer. `task_always_eager` wired.
+- `agent_engine/api.py`: psycopg/pool errors -> 503 JSON naming the exception type; `.delay()` failures -> 503; `GET /ready` checks key candidates + database (5 s timeout); `/` advertises `/ready`.
+- `web/prisma/rls.sql`: org-scoped `app_agent` SELECT/INSERT policies on `"AuditLog"`.
+- Tests: `tests/test_config.py`, `tests/test_store.py` (fake pool asserts the GUC precedes every statement inside one transaction; DB-gated `app_agent` test), new interop tests (503 mapping, `/ready`).
+- Local env/worksheet: `?pgbouncer=true` removed from `AGENT_DATABASE_URL` in `agent-engine/.env` and `VERCEL-DEPLOYMENT.md`.
+
+### Validation
+
+- agent-engine pytest: exit 0 — 91 passed / 2 skipped (was 71 / 1; +21 new tests, 1 new DB-gated skip).
+- web offline preflight: 9 pass / 3 warn / 0 fail / 1 skip (unchanged after the `.env` edit).
+- Live: `settings.agent_database_url` no longer carries `pgbouncer`; the real `Store.request_store` connects through pooler 6543 and now fails on `UndefinedTable "AgentRegistration"` (Phase B), not on the DSN.
+
+### Still blocked on the user (console actions)
+
+- Database: provision a dedicated project per ADR-0009, then `npx prisma db push` + `npm run db:rls` + seed the `AgentRegistration` row for `blueprint-web-dispatcher` (`orgId NULL`, `ACTIVE`, scopes `a2a:read` + `a2a:task:execute`, `maxDepth >= 1`), then re-point both Vercel projects.
+- Vercel dashboard: update `AGENT_DATABASE_URL` (drop `?pgbouncer=true`), confirm the queue-triggered worker function exists / Vercel Queues is enabled, redeploy, verify `GET /ready` -> 200.
+
+
+## 2026-12-02 (continued) — Dedicated database provisioning (ADR-0009 execution)
+
+### Scope
+
+Console-driven provisioning of the dedicated Supabase project plus workstation bootstrap; no application code changes. User console steps: Phase A (create project), Phase D (SQL Editor verification + `AgentRegistration` insert), Phase F (Vercel env vars). Workstation steps: Phase B (env files), Phase C (`prisma db push`, `db:rls`), Phase E (preflight), Phase G (commit + push to `nil-origin`).
+
+### Findings that adjust the ADR mechanics
+
+- Web `prismaAuth` (`web/src/lib/session.ts` `getSessionUser`) finds/creates the `User` row with no tenant GUC set; under FORCE RLS that requires a BYPASSRLS login. On Supabase only `postgres` has it, so both privileged strings use `postgres.<ref>` instead of `blueprint_admin`. This also closes the open "blueprint_admin needs CREATE on public" question because `postgres` owns the schema. To be recorded in the ADR-0009 amendment.
+- Direct `db.<ref>.supabase.co:5432` is unreachable from this workstation (2026-11-28); schema bootstrap and the engine `DATABASE_URL` use the session pooler `aws-0-us-east-1.pooler.supabase.com:5432`, which Vercel can use unchanged.
+- `prisma/seed.ts` does not create the `AgentRegistration` row; it is a one-line SQL Editor insert (agentId `blueprint-web-dispatcher`, `orgId` NULL, `ACTIVE`, scopes `a2a:read` + `a2a:task:execute`, `maxDepth` 1).
+- The 2026-12-02 engine fix is still uncommitted; the live engine has no `/ready` until it is pushed to `nil-origin` (the repo both Vercel projects import).
+
+### Changes (workstation, this session)
+
+- `web/.env`: `DATABASE_URL` → session pooler as `postgres.xtirahfgkjmsvasekpyu` (project password, unchanged); `DATABASE_URL_APP` → `app_user.xtirahfgkjmsvasekpyu` on the transaction pooler (6543, `?schema=public&pgbouncer=true`); `APP_DB_PASSWORD` → the same fresh 32-char alphanumeric value embedded in `DATABASE_URL_APP` and `AGENT_DATABASE_URL`. No placeholders remain (resolved and executed 2026-12-02; the values live only in the gitignored `.env` files and `VERCEL-DEPLOYMENT.md`).
+- `agent-engine/.env`: `DATABASE_URL` → session pooler as `postgres.xtirahfgkjmsvasekpyu` on `:5432`; `AGENT_DATABASE_URL` → `app_agent.xtirahfgkjmsvasekpyu` on the transaction pooler (`:6543`) with no query parameters.
+- `VERCEL-DEPLOYMENT.md` (gitignored): database lines re-pointed to the new shapes; direct-endpoint fallback paragraph replaced.
+- Scratch: `.cline/scratch-env-shape.ps1` (masked env inspection, no secrets) — delete before committing.
+
+### Validation
+
+1. `cd web; npx prisma db push` → `Your database is now in sync with your Prisma schema.` It must run against the `:5432` **session** DSN: over `:6543` Prisma's advisory lock never returns and the command hangs indefinitely (observed 2026-12-02).
+2. `npm run db:rls` → `role app_user already exists, password refreshed`, same for `app_agent`, then `applied 133 RLS statements from prisma/rls.sql`.
+3. SQL Editor: `to_regclass` for `"AgentTaskExecution"`, `"AgentRegistration"`, `"Organization"` non-NULL; `count(*)` of `app_agent` policies on `AuditLog` = 2; one `AgentRegistration` row.
+4. `npm run preflight` zero FAIL. `engine-direct` only passes because `isPoolerUrl` was narrowed to actual transaction pooling (port 6543 / `pgbouncer=true`); the direct `db.<ref>` host has no A record and is unreachable, so the old hostname-based rule could never pass.
+5. After Vercel env vars + push to `nil-origin main`: `GET /ready` → `200 {"status":"ok","checks":{"keys":true,"database":true}}`; sign-up → onboarding creates the organization; Studio dispatch → `PENDING_APPROVAL`; `checkpoints` table exists (checkpointer CREATE verified).
+
+### Status
+
+- [x] A — project confirmed live (`xtirahfgkjmsvasekpyu`; no new project needed — Phase A cancelled)
+- [x] B — local env lines written and resolved 2026-12-02 (`web/.env` 3 keys, `agent-engine/.env` 2 keys, worksheet 7 lines + 2 Supabase vars; fresh 32-char `APP_DB_PASSWORD` generated and embedded in both app DSNs; zero placeholders left). Backups in `%TEMP%`, nothing added to the tree.
+- [x] C — `prisma db push` + `db:rls` (2026-12-02: push `already in sync`; `app_user` / `app_agent` `password refreshed`; 133 RLS statements; both app DSNs authenticate through the pooler on 6543)
+- [x] D — SQL verification + registration row (2026-12-02: `app_agent` policies on `AuditLog` = 2; row `blueprint-web-dispatcher` inserted with `orgId` NULL, scopes `a2a:read` + `a2a:task:execute`, `minTier` YOUTH, `maxDepth` 2, ACTIVE; readable as `app_agent`)
+- [x] E — preflight (2026-12-02: 9 passed, 3 warnings, 0 failed, 1 skipped)
+- [ ] F — Vercel env vars (user)
+- [ ] G — commit + push `nil-origin main`
+- [ ] H — live verification
+
+### Terminal workaround (2026-12-02)
+
+The integrated terminal stops reporting command completion (every `run_commands` returns "completion could not be observed"), but commands still execute. Workaround used for all of Phase B: `& { iex (Get-Content -Raw .cline\script.ps1) } 2>&1 | Out-File -FilePath .cline\result-out.txt -Encoding utf8`, then read the file back. Pre-existing symptom came from an abandoned `npx prisma validate`; do not assume a command failed because the tool reported nothing — check the redirect target first.
+
+### Phase B execution notes
+
+- `web/.env` `DATABASE_URL` stays on the transaction pooler (:6543 + `?schema=public&pgbouncer=true`) to match the shape the app already ran with and what Phase F sets on Vercel. Schema bootstrap overrides it in-process with the :5432 session-pooler form (`web/.env` is not rewritten twice).
+- `.cline\scratch-bootstrap-db.ps1` performs Phase C: it parses `DATABASE_URL` + `APP_DB_PASSWORD` out of `web/.env`, strips the query string, rewaps `:6543` to `:5432`, exports both as process env, runs `npx prisma db push` then `npm run db:rls`, and logs to `.cline\scratch-bootstrap-log.txt`. No credential ever passes through the chat.
+- Both scratch `.ps1` files and `scratch-write-log.txt` are NOT gitignored (`*-out.txt` only covers the output files) — delete all of them before the Phase G commit.
+
+### Phase C pre-flight verification (2026-12-02)
+
+Everything that can be checked without credentials now passes, so Phase C is a single shot once the project exists:
+
+- `aws-0-us-east-1.pooler.supabase.com` resolves to `52.45.94.125` and accepts TCP on **both** 5432 and 6543 from this workstation. The `:5432` session-pooler rewrite in the bootstrap script is therefore viable, and the host prefix is confirmed `aws-0` (no `aws-1` fallback needed).
+- `prisma/schema.prisma` declares `url = env("DATABASE_URL")` and nothing else — no `directUrl` — so an in-process `DATABASE_URL` override reaches both `prisma db push` and `db:rls`. Dropping `?schema=public` is safe because Prisma otherwise defaults to `public`.
+- `scripts/apply-rls.ts` reads only `DATABASE_URL` + `APP_DB_PASSWORD`, and Prisma's env loader never overwrites variables already set in the process, so the bootstrap override survives.
+- That same script splits `rls.sql` on every `;` (134 in the file). This is correct today **only** because the single dollar-quoted function (`app_user_role_in`) has no internal semicolons. If a multi-statement function is ever added, the splitter must become dollar-quote aware.
+- `db push` will create 22 models including `AgentTaskExecution`, `AgentRegistration`, `AuditLog` and `Organization`, so the Phase D `to_regclass` assertions are satisfiable.
+- Resolved 2026-12-02: `web/.env` `NEXT_PUBLIC_SUPABASE_URL` / `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` were correct all along — project `xtirahfgkjmsvasekpyu` is live (publishable key verified working) and the "deleted project" reading was wrong. Both now also listed in the web env block of `VERCEL-DEPLOYMENT.md`.
+- Phase C/D/E completed 2026-12-02 (see Status). The one remaining local gate, `PRISMA` DDL over the transaction pooler, is documented above.
+
+

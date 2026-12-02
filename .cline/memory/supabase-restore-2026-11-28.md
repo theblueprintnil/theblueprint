@@ -23,3 +23,7 @@
 ## Next
 
 - Phase 3 (agent-engine fresh Vercel import) and Phase 4 (web fresh Vercel import) in the Vercel console per docs/GO-LIVE.md. Clerk production keys still missing (dev keys only). Engine direct-endpoint reachability from Vercel gets proven by the Phase 3 deploy; session pooler is the documented fallback.
+
+## Correction 2026-12-02
+
+- "Schema, RLS, roles verified intact" referred to the snake_case `supabase/migrations` schema (22 tables), not the Prisma runtime schema that the web app and `agent_engine/store.py` query. `to_regclass('"AgentTaskExecution"')` is NULL on this project, no `app_agent` policies exist, and "Phase 2 requires no rework" was wrong: `prisma db push` + `db:rls` were never run here. ADR-0009 rejects reusing this project; provision a dedicated one. Also: the pooler checks in item 4 ran through Prisma's driver, which accepts `?pgbouncer=true`; psycopg 3 rejects it. See `vercel-engine-500-2026-12-02.md`.

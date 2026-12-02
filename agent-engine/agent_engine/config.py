@@ -1,6 +1,36 @@
 from functools import lru_cache
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+NON_LIBPQ_PARAMS = frozenset(
+    {
+        "pgbouncer",
+        "schema",
+        "connection_limit",
+        "pool_timeout",
+        "socket",
+        "socket_timeout",
+        "engine_type",
+    }
+)
+
+
+def normalize_dsn(dsn: str | None) -> str | None:
+    if not dsn:
+        return dsn
+    parts = urlsplit(dsn)
+    if parts.scheme not in ("postgres", "postgresql"):
+        return dsn
+    query = urlencode(
+        [
+            (key, value)
+            for key, value in parse_qsl(parts.query, keep_blank_values=True)
+            if key not in NON_LIBPQ_PARAMS
+        ]
+    )
+    return urlunsplit((parts.scheme, parts.netloc, parts.path, query, parts.fragment))
 
 
 class Settings(BaseSettings):
@@ -26,6 +56,11 @@ class Settings(BaseSettings):
     agent_jwt_leeway_seconds: int = 60
     agent_jwks_path: str | None = None
     agent_pinned_pem_dir: str | None = None
+
+    @field_validator("database_url", "agent_database_url", mode="before")
+    @classmethod
+    def _strip_non_libpq_params(cls, value: str | None) -> str | None:
+        return normalize_dsn(value)
 
 
 @lru_cache(maxsize=1)

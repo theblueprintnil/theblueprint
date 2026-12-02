@@ -289,6 +289,18 @@ CREATE POLICY agent_registration_agent_read ON "AgentRegistration" FOR SELECT TO
     "AgentRegistration"."orgId" IS NULL
     OR "AgentRegistration"."orgId" = current_setting('app.current_org_id', true)
   );
+
+DROP POLICY IF EXISTS audit_agent_insert ON "AuditLog";
+CREATE POLICY audit_agent_insert ON "AuditLog" FOR INSERT TO app_agent
+  WITH CHECK (
+    current_setting('app.current_org_id', true) = "AuditLog"."organizationId"
+  );
+
+DROP POLICY IF EXISTS audit_agent_select ON "AuditLog";
+CREATE POLICY audit_agent_select ON "AuditLog" FOR SELECT TO app_agent
+  USING (
+    current_setting('app.current_org_id', true) = "AuditLog"."organizationId"
+  );
 ALTER TABLE "AgentRegistration" FORCE ROW LEVEL SECURITY;
 ALTER TABLE "AgentKey" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "AgentKey" FORCE ROW LEVEL SECURITY;

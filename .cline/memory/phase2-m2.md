@@ -115,6 +115,7 @@ after a repo-wide `npm run format` (80-file drift, split into its own commit).
    `open()` anywhere — `PoolClosed` on first DB touch. Would have broken the deployed
    engine's first request. Fixed with a thread-safe lazy `_ensure_pool_open()` called
    from `org_transaction` (the single pool consumer).
+   **Correction 2026-12-02:** `org_transaction` was *not* the single pool consumer. `get_execution`, `get_task`, `_expect_updated`, `persist_pending_approval`, `mark_published`, and `mark_failed` bypassed it, so the worker stores still hit `PoolClosed` and reads ran without `app.current_org_id` (RLS hid every row). All statements now go through `org_transaction`; see `vercel-engine-500-2026-12-02.md`.
 2. **Canonical `athletes` migration was missing.** `20260904000000` FK-references
    `public.athletes`, which no canonical migration created. Authored
    `supabase/migrations/20260903000000_create_athletes.sql` mirroring the Prisma

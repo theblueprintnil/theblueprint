@@ -125,6 +125,12 @@ describe('checkEngineDbShared / checkEngineDirectConnection', () => {
     expect(result.status).toBe('fail')
     expect(result.detail).toContain('session/direct')
   })
+
+  it('accepts a session-mode pooler string on port 5432 for the engine', () => {
+    const session = 'postgresql://postgres.abc123:pw@aws-0-us-east-1.pooler.supabase.com:5432/postgres'
+    const result = checkEngineDirectConnection(makeEnv({ engine: { DATABASE_URL: session } }))
+    expect(result.status).toBe('pass')
+  })
 })
 
 describe('checkAgentServiceUrl', () => {

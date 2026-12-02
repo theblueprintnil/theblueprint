@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import time
+from types import SimpleNamespace
 from typing import Any
 
 import jwt as pyjwt
@@ -8,6 +9,7 @@ import pytest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from fastapi.testclient import TestClient
+from psycopg_pool import PoolTimeout
 
 from agent_engine import api as gateway
 from agent_engine.store import AgentStateError
@@ -252,6 +254,7 @@ def test_service_root_describes_gateway(client):
     payload = response.json()
     assert payload["service"] == "blueprint-agent-gateway"
     assert payload["health"] == "/health"
+    assert payload["readiness"] == "/ready"
     assert payload["agentCard"] == "/agent/card"
 
 
@@ -448,4 +451,87 @@ def test_task_get_lazily_expires_overdue_task(client, store, rsa_key):
     assert result["status"] == "EXPIRED"
     assert result["state"] == "expired"
     assert any(entry["action"] == "TASK_EXPIRED" for entry in store.ledger)
+
+
+class OutageStore(FakeRequestStore):
+    def registration_for(self, organization_id: str, agent_id: str) -> dict[str, Any] | None:
+        raise PoolTimeout("couldn't get a connection after 30.00 sec")
+
+
+def test_database_outage_is_reported_as_503_not_500(client, store, rsa_key, monkeypatch):
+    monkeypatch.setattr(gateway, "_request_store", OutageStore())
+    response = _post(
+        client,
+        "/agent/task",
+        "task.get",
+        {"organizationId": ORG, "a2aTaskId": "a2a-1"},
+        _auth(rsa_key),
+    )
+    assert response.status_code == 503
+    assert "PoolTimeout" in response.json()["detail"]
+
+
+class _FailingTask:
+    @staticmethod
+    def delay(*args: Any, **kwargs: Any) -> None:
+        raise RuntimeError("broker unavailable")
+
+
+def test_queue_failure_is_reported_as_503_not_500(client, store, rsa_key, monkeypatch):
+    monkeypatch.setattr(gateway, "run_nil_generation_pipeline", _FailingTask)
+    response = _post(
+        client,
+        "/agent/run",
+        "agent.run",
+        _run_params(),
+        _auth(rsa_key, jti="jti-run-503"),
+    )
+    assert response.status_code == 503
+    assert response.json() == {"detail": "Task queue is unavailable."}
+
+
+class ReadyStore(FakeRequestStore):
+    class _ReadyContext:
+        def __enter__(self):
+            return SimpleNamespace(
+                execute=lambda query, params=None: SimpleNamespace(
+                    fetchone=lambda: {"one": 1}
+                )
+            )
+
+        def __exit__(self, *exc: Any) -> bool:
+            return False
+
+    def org_transaction(self, organization_id: str, timeout: float | None = None):
+        return self._ReadyContext()
+
+
+def test_ready_reports_ok_when_keys_and_database_respond(client, store, monkeypatch):
+    monkeypatch.setattr(gateway, "_request_store", ReadyStore())
+    response = client.get("/ready")
+    assert response.status_code == 200
+    assert response.json() == {"status": "ok", "checks": {"keys": True, "database": True}}
+
+
+class DownStore(FakeRequestStore):
+    def org_transaction(self, organization_id: str, timeout: float | None = None):
+        raise PoolTimeout("couldn't get a connection after 5.00 sec")
+
+
+def test_ready_reports_degraded_database_with_exception_type(client, store, monkeypatch):
+    monkeypatch.setattr(gateway, "_request_store", DownStore())
+    response = client.get("/ready")
+    assert response.status_code == 503
+    body = response.json()
+    assert body["status"] == "degraded"
+    assert body["checks"] == {"keys": True, "database": False}
+    assert body["detail"] == "PoolTimeout"
+
+
+def test_ready_reports_missing_keys(client, monkeypatch):
+    monkeypatch.setattr(gateway, "_KEY_CANDIDATES", {})
+    monkeypatch.setattr(gateway, "_request_store", ReadyStore())
+    response = client.get("/ready")
+    assert response.status_code == 503
+    assert response.json()["checks"] == {"keys": False, "database": True}
 

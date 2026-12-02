@@ -10,7 +10,7 @@ from .schemas import ExecutionStatus, HumanReviewInput, NILBrief
 from .store import Store
 
 settings = get_settings()
-_store = Store.from_settings(settings)
+_store = Store.request_store(settings)
 
 _on_vercel = bool(os.environ.get("VERCEL"))
 celery_app = Celery(
@@ -19,6 +19,7 @@ celery_app = Celery(
     backend="vercel-runtime-cache://" if _on_vercel else settings.redis_url,
 )
 celery_app.conf.update(
+    task_always_eager=settings.celery_task_always_eager,
     task_acks_late=True,
     task_reject_on_worker_lost=True,
     task_time_limit=290 if _on_vercel else 600,

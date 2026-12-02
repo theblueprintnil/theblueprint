@@ -19,7 +19,7 @@ from .schemas import (
 from .store import AgentStateError, Store
 
 _settings = get_settings()
-_store = Store.from_settings(_settings)
+_store = Store.request_store(_settings)
 _llm = OmniRouteClient.from_settings(_settings)
 _publisher = PublishGateway.from_settings(_settings)
 _graph: object | None = None

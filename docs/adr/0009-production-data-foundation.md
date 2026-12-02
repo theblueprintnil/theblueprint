@@ -83,3 +83,31 @@ migration and a connection-string change, not an application rewrite.
 - `agent_engine/store.py` — engine-side PascalCase queries and the RLS-bound `app_agent` sessions
 - `web/src/lib/preflight.ts` — `checkEngineDbShared`, `checkAppConnectionPairing`
 - `docs/adr/0008-vercel-deployment-topology.md` — the topology this database serves
+
+
+## Amendment — 2026-12-02 (what the first deployed request actually hit)
+
+**The decision stands; two of its assumptions were wrong.**
+
+1. **`ntbtiqznrkxgdoxtrswc` is not a launch database under this ADR.** The project
+   carries only the canonical snake_case schema from `supabase/migrations/` (22
+   tables): `to_regclass('"AgentTaskExecution"')`, `'"AgentRegistration"'`,
+   `'"Organization"'`, `'"User"'`, and `'"Membership"'` are all NULL, and no
+   `app_agent` policies exist on it. It is exactly the "reuse" alternative this ADR
+   rejected, and Phase 2 (`prisma db push` + `db:rls`) has never been run against it.
+2. **The "privileged" `DATABASE_URL` is not privileged with respect to RLS.** On
+   Supabase, `blueprint_admin` is `rolsuper = false, rolbypassrls = false`; only
+   local Docker's `postgres` superuser ever bypassed the `FORCE ROW LEVEL SECURITY`
+   tables, which is why the worker appeared to work in local validation. The Celery
+   worker and LangGraph nodes therefore use the RLS-bound `app_agent` store with
+   `app.current_org_id` set per transaction (the same path as the gateway), and
+   `DATABASE_URL` is reserved for the LangGraph checkpointer's own tables. This is
+   stricter than the original wording and consistent with the authorization
+   sequence rule (no RLS-bypassing role in any request or job path).
+
+Operational consequences recorded the same day: psycopg 3 rejects Prisma-only DSN
+parameters (`?pgbouncer=true`), which produced `PoolTimeout` 500s on the deployed
+gateway until `agent_engine/config.py` began stripping them; every `Store` statement
+now runs inside `org_transaction` so the pool is opened and the tenant GUC is set;
+and `web/prisma/rls.sql` gained org-scoped `app_agent` SELECT/INSERT policies on
+`"AuditLog"` because the engine dual-writes it.

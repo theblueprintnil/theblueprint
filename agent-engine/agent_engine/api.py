@@ -1,9 +1,13 @@
 from __future__ import annotations
 
+import logging
 import os
 from pathlib import Path
 
-from fastapi import FastAPI, Header, HTTPException
+from fastapi import FastAPI, Header, HTTPException, Request, Response
+from fastapi.responses import JSONResponse
+from psycopg import Error as PsycopgError
+from psycopg_pool import PoolClosed, PoolTimeout
 
 from .config import get_settings
 from .identity import (
@@ -32,6 +36,7 @@ from .store import AgentStateError, AuditActor, Store
 from .tasks import resume_nil_pipeline_after_approval, run_nil_generation_pipeline
 
 app = FastAPI(title="Blueprint Agent Gateway", version="0.2.0")
+_logger = logging.getLogger(__name__)
 _settings = get_settings()
 _store = Store.from_settings(_settings)
 _request_store = Store.request_store(_settings)
@@ -55,6 +60,26 @@ def _build_key_candidates() -> dict[str | None, str]:
 
 
 _KEY_CANDIDATES = _build_key_candidates()
+
+
+def _database_unavailable(request: Request, exc: Exception) -> JSONResponse:
+    _logger.error("gateway database failure", exc_info=exc)
+    return JSONResponse(
+        status_code=503,
+        content={"detail": f"Gateway database is unavailable ({type(exc).__name__})."},
+    )
+
+
+for _exception_type in (PoolClosed, PoolTimeout, PsycopgError):
+    app.add_exception_handler(_exception_type, _database_unavailable)
+
+
+def _dispatch(task, *args):
+    try:
+        return task.delay(*args)
+    except Exception as exc:
+        _logger.error("task dispatch failed", exc_info=exc)
+        raise HTTPException(status_code=503, detail="Task queue is unavailable.") from exc
 
 
 def _authenticate(authorization: str | None) -> AgentPrincipal:
@@ -237,6 +262,7 @@ def service_root() -> dict:
         "service": "blueprint-agent-gateway",
         "version": app.version,
         "health": "/health",
+        "readiness": "/ready",
         "agentCard": "/agent/card",
     }
 
@@ -244,6 +270,22 @@ def service_root() -> dict:
 @app.get("/health")
 def health() -> dict:
     return {"status": "ok"}
+
+
+@app.get("/ready")
+def ready() -> Response:
+    checks: dict[str, bool] = {"keys": bool(_KEY_CANDIDATES), "database": False}
+    failure: str | None = None
+    try:
+        with _request_store.org_transaction("readiness-probe", timeout=5.0) as conn:
+            checks["database"] = conn.execute("SELECT 1").fetchone() is not None
+    except Exception as exc:
+        failure = type(exc).__name__
+    healthy = all(checks.values())
+    body: dict[str, object] = {"status": "ok" if healthy else "degraded", "checks": checks}
+    if failure:
+        body["detail"] = failure
+    return JSONResponse(status_code=200 if healthy else 503, content=body)
 
 
 @app.get("/.well-known/agent.json")
@@ -312,7 +354,8 @@ def agent_run(request: JsonRpcRequest, authorization: str | None = Header(defaul
         thread_id=params.thread_id,
         depth=principal.delegation_depth,
     )
-    task = run_nil_generation_pipeline.delay(
+    task = _dispatch(
+        run_nil_generation_pipeline,
         params.organization_id,
         params.execution_id,
         params.thread_id,
@@ -386,7 +429,8 @@ def agent_resume(request: JsonRpcRequest, authorization: str | None = Header(def
         decision=params.review.decision.value,
         reviewer_id=params.review.reviewer_id,
     )
-    task = resume_nil_pipeline_after_approval.delay(
+    task = _dispatch(
+        resume_nil_pipeline_after_approval,
         params.organization_id,
         params.execution_id,
         params.thread_id,

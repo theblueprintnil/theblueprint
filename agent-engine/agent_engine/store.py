@@ -76,9 +76,11 @@ class Store:
         return cls(dsn=current.agent_database_url or current.database_url)
 
     @contextmanager
-    def org_transaction(self, organization_id: str) -> Iterator[Any]:
+    def org_transaction(
+        self, organization_id: str, timeout: float | None = None
+    ) -> Iterator[Any]:
         self._ensure_pool_open()
-        with self._pool.connection() as conn:
+        with self._pool.connection(timeout=timeout) as conn:
             with conn.transaction():
                 conn.execute(
                     "SELECT set_config('app.current_org_id', %s, true)",
@@ -191,15 +193,14 @@ class Store:
 
     def _expect_updated(
         self,
+        organization_id: str,
         query: sql.Composed,
         params: list[Any],
         execution_id: str,
         status: str,
     ) -> None:
-        with self._pool.connection() as conn:
-            with conn.cursor() as cur:
-                cur.execute(query, params)
-                rowcount = int(cur.rowcount or 0)
+        with self.org_transaction(organization_id) as conn:
+            rowcount = int(conn.execute(query, params).rowcount or 0)
         if rowcount == 0:
             raise AgentStateError(
                 f"Execution {execution_id} cannot transition to {status} in this tenant."
@@ -222,7 +223,7 @@ class Store:
             org_col=_col("organizationId"),
             id_col=_col("id"),
         )
-        with self._pool.connection() as conn:
+        with self.org_transaction(organization_id) as conn:
             with conn.cursor() as cur:
                 cur.execute(query, (organization_id, execution_id))
                 return cur.fetchone()
@@ -264,7 +265,7 @@ class Store:
             org_col=_col("organizationId"),
             condition=condition,
         )
-        with self._pool.connection() as conn:
+        with self.org_transaction(organization_id) as conn:
             with conn.cursor() as cur:
                 cur.execute(query, (organization_id, reference))
                 return cur.fetchone()
@@ -480,7 +481,7 @@ class Store:
                 placeholders=placeholders,
             )
             params.extend(item.value for item in allowed)
-        self._expect_updated(query, params, execution_id, new_status.value)
+        self._expect_updated(organization_id, query, params, execution_id, new_status.value)
 
     def persist_pending_approval(
         self,
@@ -517,43 +518,42 @@ class Store:
             execution_id,
             ExecutionStatus.RUNNING.value,
         ]
-        with self._pool.connection() as conn:
-            with conn.transaction():
-                cur = conn.execute(query, params)
-                if int(cur.rowcount or 0) == 0:
-                    raise AgentStateError(
-                        f"Execution {execution_id} cannot transition to "
-                        f"{ExecutionStatus.PENDING_APPROVAL.value} in this tenant."
-                    )
-                self.append_audit_entry(
-                    conn,
-                    organization_id=organization_id,
-                    action="TASK_PENDING_APPROVAL",
-                    actor=ENGINE_ACTOR,
-                    target_id=execution_id,
-                    payload={
-                        "score": report.score,
-                        "flagCount": len(report.flags),
-                        "flags": [
-                            flag.model_dump(mode="json", by_alias=True) for flag in report.flags
-                        ],
-                    },
-                    link_execution_id=execution_id,
+        with self.org_transaction(organization_id) as conn:
+            cur = conn.execute(query, params)
+            if int(cur.rowcount or 0) == 0:
+                raise AgentStateError(
+                    f"Execution {execution_id} cannot transition to "
+                    f"{ExecutionStatus.PENDING_APPROVAL.value} in this tenant."
                 )
-                self._audit(
-                    conn,
-                    organization_id=organization_id,
-                    actor_id=None,
-                    action="AGENT_EXECUTION_PENDING_APPROVAL",
-                    entity_id=execution_id,
-                    details={
-                        "score": report.score,
-                        "flagCount": len(report.flags),
-                        "flags": [
-                            flag.model_dump(mode="json", by_alias=True) for flag in report.flags
-                        ],
-                    },
-                )
+            self.append_audit_entry(
+                conn,
+                organization_id=organization_id,
+                action="TASK_PENDING_APPROVAL",
+                actor=ENGINE_ACTOR,
+                target_id=execution_id,
+                payload={
+                    "score": report.score,
+                    "flagCount": len(report.flags),
+                    "flags": [
+                        flag.model_dump(mode="json", by_alias=True) for flag in report.flags
+                    ],
+                },
+                link_execution_id=execution_id,
+            )
+            self._audit(
+                conn,
+                organization_id=organization_id,
+                actor_id=None,
+                action="AGENT_EXECUTION_PENDING_APPROVAL",
+                entity_id=execution_id,
+                details={
+                    "score": report.score,
+                    "flagCount": len(report.flags),
+                    "flags": [
+                        flag.model_dump(mode="json", by_alias=True) for flag in report.flags
+                    ],
+                },
+            )
 
     def mark_published(self, organization_id: str, execution_id: str, url: str) -> None:
         query = sql.SQL(
@@ -576,31 +576,30 @@ class Store:
             execution_id,
             ExecutionStatus.APPROVED.value,
         ]
-        with self._pool.connection() as conn:
-            with conn.transaction():
-                cur = conn.execute(query, params)
-                if int(cur.rowcount or 0) == 0:
-                    raise AgentStateError(
-                        f"Execution {execution_id} cannot transition to "
-                        f"{ExecutionStatus.PUBLISHED.value} in this tenant."
-                    )
-                self.append_audit_entry(
-                    conn,
-                    organization_id=organization_id,
-                    action="TASK_PUBLISHED",
-                    actor=ENGINE_ACTOR,
-                    target_id=execution_id,
-                    payload={"publishedPostUrl": url},
-                    link_execution_id=execution_id,
+        with self.org_transaction(organization_id) as conn:
+            cur = conn.execute(query, params)
+            if int(cur.rowcount or 0) == 0:
+                raise AgentStateError(
+                    f"Execution {execution_id} cannot transition to "
+                    f"{ExecutionStatus.PUBLISHED.value} in this tenant."
                 )
-                self._audit(
-                    conn,
-                    organization_id=organization_id,
-                    actor_id=None,
-                    action="AGENT_EXECUTION_PUBLISHED",
-                    entity_id=execution_id,
-                    details={"publishedPostUrl": url},
-                )
+            self.append_audit_entry(
+                conn,
+                organization_id=organization_id,
+                action="TASK_PUBLISHED",
+                actor=ENGINE_ACTOR,
+                target_id=execution_id,
+                payload={"publishedPostUrl": url},
+                link_execution_id=execution_id,
+            )
+            self._audit(
+                conn,
+                organization_id=organization_id,
+                actor_id=None,
+                action="AGENT_EXECUTION_PUBLISHED",
+                entity_id=execution_id,
+                details={"publishedPostUrl": url},
+            )
 
     def mark_failed(self, organization_id: str, execution_id: str, message: str) -> None:
         query = sql.SQL(
@@ -623,31 +622,30 @@ class Store:
             execution_id,
             ExecutionStatus.FAILED.value,
         ]
-        with self._pool.connection() as conn:
-            with conn.transaction():
-                cur = conn.execute(query, params)
-                if int(cur.rowcount or 0) == 0:
-                    raise AgentStateError(
-                        f"Execution {execution_id} cannot transition to "
-                        f"{ExecutionStatus.FAILED.value} in this tenant."
-                    )
-                self.append_audit_entry(
-                    conn,
-                    organization_id=organization_id,
-                    action="TASK_FAILED",
-                    actor=ENGINE_ACTOR,
-                    target_id=execution_id,
-                    payload={"error": message[:2000]},
-                    link_execution_id=execution_id,
+        with self.org_transaction(organization_id) as conn:
+            cur = conn.execute(query, params)
+            if int(cur.rowcount or 0) == 0:
+                raise AgentStateError(
+                    f"Execution {execution_id} cannot transition to "
+                    f"{ExecutionStatus.FAILED.value} in this tenant."
                 )
-                self._audit(
-                    conn,
-                    organization_id=organization_id,
-                    actor_id=None,
-                    action="AGENT_EXECUTION_FAILED",
-                    entity_id=execution_id,
-                    details={"error": message[:2000]},
-                )
+            self.append_audit_entry(
+                conn,
+                organization_id=organization_id,
+                action="TASK_FAILED",
+                actor=ENGINE_ACTOR,
+                target_id=execution_id,
+                payload={"error": message[:2000]},
+                link_execution_id=execution_id,
+            )
+            self._audit(
+                conn,
+                organization_id=organization_id,
+                actor_id=None,
+                action="AGENT_EXECUTION_FAILED",
+                entity_id=execution_id,
+                details={"error": message[:2000]},
+            )
 
     def assert_review_target(
         self,
