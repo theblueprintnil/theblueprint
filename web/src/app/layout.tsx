@@ -2,6 +2,9 @@ import { ClerkProvider } from '@clerk/nextjs'
 import type { Metadata } from 'next'
 import type { ReactNode } from 'react'
 import { Inter, Manrope } from 'next/font/google'
+
+import { hasClerkServerCredentials } from '@/lib/clerk-config'
+
 import './globals.css'
 
 const manrope = Manrope({
@@ -24,11 +27,11 @@ export const metadata: Metadata = {
 }
 
 export default function RootLayout({ children }: { children: ReactNode }) {
+  const content = hasClerkServerCredentials ? <ClerkProvider>{children}</ClerkProvider> : children
+
   return (
     <html lang="en" className={`${manrope.variable} ${inter.variable} h-full antialiased`}>
-      <body className="flex min-h-full flex-col">
-        <ClerkProvider>{children}</ClerkProvider>
-      </body>
+      <body className="flex min-h-full flex-col">{content}</body>
     </html>
   )
 }
