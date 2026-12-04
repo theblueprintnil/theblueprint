@@ -353,3 +353,22 @@ Everything that can be checked without credentials now passes, so Phase C is a s
 3. Re-dispatch `a5e6c1a1-20d7-4f5e-b937-0c0bcbc352fc` (still `QUEUED`) and follow it to `PENDING_APPROVAL`, then mirror the approve step. Next likely candidates: the OmniRoute key or URL, `PostgresSaver.setup()` through the session pooler, and the module-global psycopg connection kept by `_build_checkpointer()` on warm invocations.
 4. Product work (needs a PRD first): a start-generation entry point, athlete creation, and studio access for new organizations.
 
+## 2026-12-04 (later) — Retest deploy returned 500; rolled back; pinned `opentelemetry-api`
+
+### Symptom and diagnosis
+
+- Fix `9b4dbcc` deployed at 17:47 UTC and every engine route, `/ready` included, answered `500 Internal Server Error`; the re-dispatch failed with `Agent gateway responded with HTTP 500.` Production was rolled back to `dpl_2r9aPGog7Hti2jFcpNt8AJzcfS2i` with `vercel rollback` (about five minutes down; gateway healthy again, still carrying the old `DATABASE_URL`).
+- `vercel logs` showed `fastapi/telemetry/_asgi.py:332` calling `_logs.get_logger(...)` and raising `TypeError: get_logger() takes 1 positional argument but 3 positional arguments (and 1 keyword-only argument) were given`, before any route ran.
+- Not a FastAPI release: PyPI lists none between the two builds (`0.165.1`, 2026-12-03). `opentelemetry-api` 1.46.0 was published at 17:20 UTC, between the 16:05 build that worked and the 17:47 build that failed. FastAPI 0.165.1 declares `opentelemetry-api>=1.44.0` with no upper bound, and nothing else in the tree depends on OpenTelemetry.
+- Reproduced in a scratch Python 3.12 environment under `%TEMP%`: an unconstrained `uv pip install -r pyproject.toml` resolves `opentelemetry-api` 1.46.0 (`get_logger(name, *, ...)`) and `tests/test_interop.py` fails with the same `TypeError`; with `opentelemetry-api<1.46` (1.45.3) the full suite passes (102 passed, 3 skipped) on `fastapi` 0.165.1, `starlette` 1.10.0 and `uvicorn` 0.55.0.
+
+### Fix
+
+1. `agent-engine/pyproject.toml` and `agent-engine/requirements.txt`: `opentelemetry-api>=1.44.0,<1.46`.
+2. Docs: CHANGELOG, `agent-engine/README.md` (scratch-environment check and rollback), `docs/GO-LIVE.md` Phase 3 (verify `/ready` after every deploy).
+
+### Outstanding
+
+- Deploy the pin, confirm `/ready` returns 200, then re-dispatch `a5e6c1a1-20d7-4f5e-b937-0c0bcbc352fc`.
+- Make engine builds reproducible (lock file or full pins) and run the suite against the resolved set before deploy.
+
