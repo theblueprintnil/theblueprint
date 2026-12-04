@@ -2,6 +2,7 @@ import base64
 import json
 import time
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 import jwt
 import pytest
@@ -17,6 +18,7 @@ from agent_engine.identity import (
     key_fingerprint,
     load_jwks_public_keys,
     load_pinned_pem,
+    pinned_pem_kid,
     principal_from_claims,
     verify_agent_token,
 )
@@ -235,6 +237,19 @@ def test_pinned_pem_and_fingerprint(rsa_key, tmp_path):
     fingerprint = key_fingerprint(pem)
     assert fingerprint.startswith("sha256:")
     assert len(fingerprint) == len("sha256:") + 64
+
+
+@pytest.mark.parametrize(
+    ("file_name", "kid"),
+    [
+        ("internal-web.public.pem", "internal-web"),
+        ("internal-web.pem", "internal-web"),
+        ("partner.public.pem", "partner"),
+        ("ec-1.cert.pem", "ec-1.cert"),
+    ],
+)
+def test_pinned_pem_kid_strips_public_qualifier(file_name, kid):
+    assert pinned_pem_kid(Path(file_name)) == kid
 
 
 def test_empty_jti_rejected():

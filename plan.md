@@ -265,4 +265,64 @@ Everything that can be checked without credentials now passes, so Phase C is a s
 - Resolved 2026-12-02: `web/.env` `NEXT_PUBLIC_SUPABASE_URL` / `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` were correct all along — project `xtirahfgkjmsvasekpyu` is live (publishable key verified working) and the "deleted project" reading was wrong. Both now also listed in the web env block of `VERCEL-DEPLOYMENT.md`.
 - Phase C/D/E completed 2026-12-02 (see Status). The one remaining local gate, `PRISMA` DDL over the transaction pooler, is documented above.
 
+## 2026-12-03 — Studio online: engine resumed, `/ready` degraded (Phase F outstanding)
+
+### Symptom and diagnosis
+
+- `my-nil-web` is live: `GET https://my-nil-web-my-nil-4647.vercel.app/` -> 200 (landing page renders; the Clerk publishable key served is still the `pk_test_` dev instance, Phase 5).
+- At the start of the session the engine production alias answered 503 `DEPLOYMENT_PAUSED` from the Vercel edge (no engine code ran). The user confirmed a Paused banner in the dashboard and resumed the project during the session; `GET /health` -> 200 afterwards.
+- `GET /ready` -> 503 `{"status":"degraded","checks":{"keys":true,"database":false},"detail":"PoolTimeout"}`: the documented signal that the Vercel engine project still holds an `AGENT_DATABASE_URL` that cannot open a pooled connection (Phase F, user console). `keys:true` proves the pinned public PEM is inside the build context.
+- Studio is the only engine-dependent surface: `web/src/lib/agent/actions.ts` is the sole importer of `celery-client.ts`. With the gateway unreachable, `startAgentGeneration` marks the execution FAILED ("Execution queued but not dispatched"), `recordReviewDecision` rolls back to PENDING_APPROVAL, and `cancelAgentExecution` surfaces the gateway error.
+- Working tree carries pre-existing uncommitted web changes (login/signup pages, layout, site-header, proxy, new `clerk-config.ts` + `components/auth/`) that are not part of this task and are left untouched. They are not in the deployed build (`nil-origin/main` at 06fea68).
+
+### Plan
+
+1. (user) Engine project -> Settings -> Environment Variables: paste the Step 1 values from `VERCEL-DEPLOYMENT.md` (Production + Preview), then redeploy.
+2. (workstation) Prove the local `agent-engine/.env` `AGENT_DATABASE_URL` opens a connection through the pooler, so the value being pasted is known-good; print only the redacted DSN shape (never the password) for comparison against the dashboard.
+3. (workstation) `GET /ready` -> 200 with `keys` and `database` both true.
+4. (workstation) `npm run preflight -- --probe` from `web/` with a process-scoped `AGENT_SERVICE_URL` override (honored by `loadEnv`, `web/scripts/preflight.ts:33-41`); `web/.env` keeps `localhost:8100` for local dev.
+5. (user) `my-nil-web` env: `AGENT_SERVICE_URL` + JWT variables, redeploy; browser smoke test per GO-LIVE Phase 7.
+
+### Validation (steps 2-4, run 2026-12-03)
+
+- Step 2 PASS: `agent-engine/.env` credentials verified live with psycopg 3 (redacted output). `database_url` = `postgres.xtirahfgkjmsvasekpyu@aws-0-us-east-1.pooler.supabase.com:5432/postgres` connects; `agent_database_url` = `app_agent.xtirahfgkjmsvasekpyu@aws-0-us-east-1.pooler.supabase.com:6543/postgres` (32-char password, no query string) connects and sees `AgentRegistration` + `AgentTaskExecution`. The worksheet value is known-good, so the deployed engine's `AGENT_DATABASE_URL` must differ from it.
+- `npm run preflight -- --connect` (web/): 12 passed, 3 warnings, 0 failed, 1 skipped; all three connect checks PASS.
+- Step 3 FAIL (user console): `GET /ready` still 503 `PoolTimeout` -> the engine env vars on Vercel are not yet updated/redeployed.
+- Step 4 BLOCKED as written: `npm run preflight -- --probe` needs `AGENT_INTERNAL_JWT_KEY_PATH` in `web/.env`. `loadEnv` (`web/scripts/preflight.ts:33-41`) merges process overrides only for keys already present in the file, and `web/.env` carries no `AGENT_INTERNAL_JWT_KEY*` variable. The equivalent probe was run through the canonical `mintAgentJwt` signer instead (temp scripts under `%TEMP%\cline`, nothing written to the repo).
+
+### Second blocker found: pinned-PEM `kid` mismatch (engine code defect)
+
+#### Symptom and diagnosis
+
+- Live engine: anonymous `POST /agent/run` -> 401 `Missing bearer token.` (Deployment Protection is off and the gateway is reachable); the same request with a JWT signed by `web/src/lib/agent/agent-jwt.ts` using `keys/internal-web.private.pem` -> 401 `Invalid agent token.`
+- Reproduced locally with the engine's own verifier: `_build_key_candidates()` keys pinned PEMs by `Path(...).stem`, and the stem of the committed `agent-engine/keys/internal-web.public.pem` is `internal-web.public`, while the web dispatcher signs with `kid=internal-web` (the `AGENT_INTERNAL_JWT_KEY_ID` default). `verify_agent_token` does an exact `kid not in key_candidates` lookup -> `AgentTokenInvalid("unknown key id")`. Deterministic on every deployment and independent of env vars.
+- Why tests missed it: `tests/test_interop.py` monkeypatches `_KEY_CANDIDATES` with a hand-built `{"k1": pem}`, and `tests/test_identity.py` only exercises a single-suffix `k1.pem`, so the real double-suffix file name never reached `_build_key_candidates`.
+- Not a cause: the two committed public PEMs are byte-identical and both match the private key (modulus compared); clock skew is within the token lifetime.
+
+#### Fix
+
+1. `agent_engine/identity.py`: add `pinned_pem_kid(path)` -> file stem minus an optional trailing `.public`.
+2. `agent_engine/api.py`: `_build_key_candidates` uses `pinned_pem_kid` and raises `AgentTokenInvalid` when two files normalize to the same kid (fail closed instead of silently overwriting a verification key).
+3. Tests: parametrized `pinned_pem_kid` cases in `tests/test_identity.py`; a gateway-level regression in `tests/test_interop.py` that builds candidates from a tmp dir containing `internal-web.public.pem` and verifies a `kid=internal-web` token; duplicate-kid rejection.
+4. Docs: `agent-engine/README.md`, `docs/GO-LIVE.md` Phase 3, `CHANGELOG.md`.
+
+#### Validation of the fix
+
+- `agent-engine` pytest: 97 passed, 2 skipped (was 91 / 2; +4 parametrized `pinned_pem_kid` cases, +2 gateway-level regressions), 4.6 s.
+- End-to-end local proof with the real `agent-engine/keys/` directory and `agent-engine/.env`: `gateway._build_key_candidates()` now yields `['internal-web']` (was `['internal-web.public']`), and a token minted by the canonical `mintAgentJwt` signer verifies as `AgentPrincipal blueprint-web-dispatcher`. Before the fix the same token failed with `unknown key id`.
+- Docs updated: `CHANGELOG.md`, `agent-engine/README.md`, `docs/GO-LIVE.md` (Phase 3 kid rule, Phase 4 "production URL renders" ticked, dated status line).
+
+### Outstanding (user console + git)
+
+1. Engine project env vars on Vercel: `AGENT_DATABASE_URL` (verified shape above) and `DATABASE_URL`; redeploy. Gate: `GET /ready` -> 200 with `keys` and `database` both true.
+2. Commit and push the kid fix to the deploy remote: `git push nil-origin main` (plain `git push` targets `new-origin`, a different repository, and the tree also holds unrelated uncommitted web changes that must be excluded). The push auto-deploys the engine. Gate: the token probe returns 200 with a JSON-RPC `-32602` error instead of 401.
+3. `my-nil-web` env: `AGENT_SERVICE_URL=https://my-nil-agent-engine-my-nil-4647.vercel.app`, `AGENT_JWT_ISSUER`, `AGENT_JWT_AUDIENCE`, `AGENT_INTERNAL_JWT_KEY` (inline PEM), `AGENT_INTERNAL_JWT_KEY_ID=internal-web`; redeploy.
+4. Browser smoke test (GO-LIVE Phase 7): sign-up -> onboarding -> Studio dispatch lands `PENDING_APPROVAL` -> approve transitions the execution.
+5. Visible only once 1-3 hold: Vercel Queues enabled for the engine project (otherwise dispatch answers 503 "Task queue is unavailable.") and the real OmniRoute base URL + key on Vercel (the worker's LLM calls fail with the local proxy values).
+6. Secondary: the live agent card still advertises `url=https://blueprint-agent-engine.vercel.app/agent`, a host that does not exist. Internal dispatch does not use the card; set `AGENT_PUBLIC_BASE_URL` to the production alias on the engine project (Production + Preview) to correct it.
+
+### Local-config recommendation (not applied)
+
+- `web/.env` carries no `AGENT_INTERNAL_JWT_KEY_PATH`, so the documented `npm run preflight -- --probe` can only SKIP its probe on this workstation (`loadEnv` merges process overrides solely for keys present in the file). Adding `AGENT_INTERNAL_JWT_KEY_PATH=../keys/internal-web.private.pem` and `AGENT_INTERNAL_JWT_KEY_ID=internal-web` (the `web/.env.example` shape) would make that gate runnable; left untouched because the approved plan kept `web/.env` unchanged.
+
 

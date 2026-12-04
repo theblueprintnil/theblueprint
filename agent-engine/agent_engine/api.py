@@ -15,8 +15,10 @@ from .identity import (
     AgentPrincipal,
     AgentTokenError,
     AgentTokenExpired,
+    AgentTokenInvalid,
     load_jwks_public_keys,
     load_pinned_pem,
+    pinned_pem_kid,
     verify_agent_token,
 )
 from .schemas import (
@@ -55,7 +57,10 @@ def _build_key_candidates() -> dict[str | None, str]:
         candidates.update(load_jwks_public_keys(_settings.agent_jwks_path))
     if _settings.agent_pinned_pem_dir:
         for pem_path in sorted(Path(_settings.agent_pinned_pem_dir).glob("*.pem")):
-            candidates[pem_path.stem] = load_pinned_pem(pem_path)
+            kid = pinned_pem_kid(pem_path)
+            if kid in candidates:
+                raise AgentTokenInvalid(f"duplicate pinned key id: {kid}")
+            candidates[kid] = load_pinned_pem(pem_path)
     return candidates
 
 

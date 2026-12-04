@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 from psycopg_pool import PoolTimeout
 
 from agent_engine import api as gateway
+from agent_engine.identity import AgentTokenInvalid, verify_agent_token
 from agent_engine.store import AgentStateError
 
 ORG = "org-1"
@@ -178,7 +179,16 @@ def client():
     return TestClient(gateway.app)
 
 
-def _token(rsa_key, *, scopes=None, org=ORG, agent_id="agent-outreach", depth=0, jti="jti-1"):
+def _token(
+    rsa_key,
+    *,
+    scopes=None,
+    org=ORG,
+    agent_id="agent-outreach",
+    depth=0,
+    jti="jti-1",
+    kid="k1",
+):
     now = int(time.time())
     claims = {
         "sub": "agent-subject-1",
@@ -193,7 +203,7 @@ def _token(rsa_key, *, scopes=None, org=ORG, agent_id="agent-outreach", depth=0,
         "scopes": scopes or ["a2a:read", "a2a:task:execute"],
         "delegation_depth": depth,
     }
-    return pyjwt.encode(claims, rsa_key, algorithm="RS256", headers={"kid": "k1"})
+    return pyjwt.encode(claims, rsa_key, algorithm="RS256", headers={"kid": kid})
 
 
 def _auth(rsa_key, **kwargs):
@@ -534,4 +544,36 @@ def test_ready_reports_missing_keys(client, monkeypatch):
     response = client.get("/ready")
     assert response.status_code == 503
     assert response.json()["checks"] == {"keys": False, "database": True}
+
+
+def test_pinned_dir_key_id_matches_web_dispatcher_kid(
+    monkeypatch, tmp_path, rsa_key, public_pem
+):
+    (tmp_path / "internal-web.public.pem").write_text(public_pem)
+    monkeypatch.setattr(
+        gateway,
+        "_settings",
+        SimpleNamespace(agent_jwks_path=None, agent_pinned_pem_dir=str(tmp_path)),
+    )
+    candidates = gateway._build_key_candidates()
+    assert set(candidates) == {"internal-web"}
+    principal = verify_agent_token(
+        _token(rsa_key, kid="internal-web"),
+        key_candidates=candidates,
+        issuer=ISSUER,
+        audience=AUDIENCE,
+    )
+    assert principal.org_id == ORG
+
+
+def test_pinned_dir_rejects_duplicate_key_ids(monkeypatch, tmp_path, public_pem):
+    (tmp_path / "internal-web.pem").write_text(public_pem)
+    (tmp_path / "internal-web.public.pem").write_text(public_pem)
+    monkeypatch.setattr(
+        gateway,
+        "_settings",
+        SimpleNamespace(agent_jwks_path=None, agent_pinned_pem_dir=str(tmp_path)),
+    )
+    with pytest.raises(AgentTokenInvalid):
+        gateway._build_key_candidates()
 

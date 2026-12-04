@@ -132,6 +132,10 @@ def load_pinned_pem(path: str | Path) -> str:
     return text
 
 
+def pinned_pem_kid(path: str | Path) -> str:
+    return Path(path).stem.removesuffix(".public")
+
+
 def key_fingerprint(pem: str) -> str:
     key = serialization.load_pem_public_key(pem.encode("utf-8"))
     der = key.public_bytes(
