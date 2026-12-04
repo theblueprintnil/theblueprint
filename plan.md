@@ -428,10 +428,11 @@ Everything that can be checked without credentials now passes, so Phase C is a s
 2. `POST /agent/run` (JSON-RPC on `/agent/run`, not `/agent/task`) with an RS256 `kid=internal-web` token → `200 {"taskId":"8502ef0a-…"}`; Vercel Queues executed the worker immediately.
 3. Worker now passes auth, org resolution, the checkpointer context manager and the store writes; it stops at the LLM call.
 
-### Blocker: ngrok OmniRoute gateway is out of credit
+### Blocker: ngrok OmniRoute gateway is out of credit (and the worker could not dial it)
 
-- `POST https://gateway.ngrok.ai/chat/completions` returns `HTTP 402 {"code":"credit_check_failed","metadata":{"ngrok_error_code":"ERR_NGROK_27206"}}` — "Credit check failed: no credits remaining". This is the only remaining reason the smoke run cannot reach `PENDING_APPROVAL`.
-- Nothing else in the chain is outstanding: `/ready` green, pinned-PEM auth green, dispatch green, worker green up to the model call.
+- After the alias fix was deployed, the worker reached the network layer and failed with `LLMGatewayError: OmniRoute request failed: [Errno 16] Device or resource busy` (`httpcore` `connect_tcp`). `OmniRouteClient` is built at import (`agents_workflow.py:27`), so the `httpx.Client` connection pool was created at cold start and reused across suspended invocations, and `httpcore` could pick the gateway's AAAA records (ngrok publishes 6 A and 6 AAAA records; Vercel IPv6 egress is a documented failure class here).
+- Fixed in `agent-engine/agent_engine/llm.py`: lazy client on first request, `httpx.HTTPTransport(local_address="0.0.0.0", retries=2)` to pin IPv4 and retry a failed connect, `close()` releases it. Tests in `agent-engine/tests/test_llm.py` (110 → 111 passed, 3 skipped).
+- Independently verified with `probe_llm.py` from the workstation against the same credentials: `POST https://gateway.ngrok.ai/chat/completions` returns `HTTP 402 {"code":"credit_check_failed","metadata":{"ngrok_error_code":"ERR_NGROK_27206"}}` — "Credit check failed: no credits remaining". Once the transport is fixed the worker should surface that 402 instead, so the credit balance is the last thing standing between the smoke run and `PENDING_APPROVAL`.
 - Resolution options: top up the ngrok AI gateway credits, or repoint `OMNIROUTE_BASE_URL` / `OMNIROUTE_API_KEY` (Vercel, Production + Preview) at a funded OpenAI-compatible gateway. No code change needed either way.
 
 ### Scratch tooling

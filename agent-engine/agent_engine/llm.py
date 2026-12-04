@@ -73,12 +73,22 @@ class OmniRouteClient:
         self._api_key = api_key
         self._deepseek_model = deepseek_model
         self._zai_model = zai_model
+        self._timeout = timeout
         self._configured = bool(base_url) and bool(api_key) and not api_key.startswith("YOUR_")
-        self._http = httpx.Client(
-            base_url=self._base_url,
-            headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
-            timeout=timeout,
-        )
+        self._client: httpx.Client | None = None
+
+    def _http(self) -> httpx.Client:
+        if self._client is None:
+            self._client = httpx.Client(
+                base_url=self._base_url,
+                headers={
+                    "Authorization": f"Bearer {self._api_key}",
+                    "Content-Type": "application/json",
+                },
+                timeout=self._timeout,
+                transport=httpx.HTTPTransport(local_address="0.0.0.0", retries=2),
+            )
+        return self._client
 
     @classmethod
     def from_settings(cls, settings: Settings | None = None) -> "OmniRouteClient":
@@ -117,7 +127,7 @@ class OmniRouteClient:
         if json_object:
             payload["response_format"] = {"type": "json_object"}
         try:
-            response = self._http.post("/chat/completions", json=payload)
+            response = self._http().post("/chat/completions", json=payload)
         except httpx.HTTPError as exc:
             raise LLMGatewayError(f"OmniRoute request failed: {exc}") from exc
         if response.status_code != 200:
@@ -255,7 +265,9 @@ class OmniRouteClient:
         return flags
 
     def close(self) -> None:
-        self._http.close()
+        if self._client is not None:
+            self._client.close()
+            self._client = None
 
     def __enter__(self) -> "OmniRouteClient":
         return self
