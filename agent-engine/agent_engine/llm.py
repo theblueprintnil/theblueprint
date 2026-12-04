@@ -87,6 +87,7 @@ class OmniRouteClient:
                 },
                 timeout=self._timeout,
                 transport=httpx.HTTPTransport(local_address="0.0.0.0", retries=2),
+                trust_env=False,
             )
         return self._client
 

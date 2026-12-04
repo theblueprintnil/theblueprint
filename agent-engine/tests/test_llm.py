@@ -44,6 +44,7 @@ def test_client_defers_http_client_creation(monkeypatch):
     assert created[0]["base_url"] == "https://gateway.example/v1"
     assert created[0]["timeout"] == 30.0
     assert created[0]["headers"]["Authorization"] == "Bearer gateway-token"
+    assert created[0]["trust_env"] is False
 
 
 def test_http_transport_pins_ipv4_and_retries(monkeypatch):
