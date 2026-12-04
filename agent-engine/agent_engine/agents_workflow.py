@@ -1,9 +1,13 @@
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import contextmanager
+
 import psycopg
 from langgraph.checkpoint.postgres import PostgresSaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import Command, interrupt
+from psycopg.rows import dict_row
 
 from .config import get_settings
 from .llm import OmniRouteClient
@@ -22,7 +26,6 @@ _settings = get_settings()
 _store = Store.request_store(_settings)
 _llm = OmniRouteClient.from_settings(_settings)
 _publisher = PublishGateway.from_settings(_settings)
-_graph: object | None = None
 
 
 def _content_agent_node(state: NILGraphState) -> dict:
@@ -102,35 +105,38 @@ def _route_after_review(state: NILGraphState) -> str:
     return "content_agent_node"
 
 
-def _build_checkpointer() -> PostgresSaver:
-    connection = psycopg.connect(_settings.database_url)
-    saver = PostgresSaver(connection)
-    saver.setup()
-    return saver
+@contextmanager
+def _checkpointer() -> Iterator[PostgresSaver]:
+    with psycopg.connect(
+        _settings.database_url,
+        autocommit=True,
+        prepare_threshold=0,
+        row_factory=dict_row,
+    ) as connection:
+        saver = PostgresSaver(connection)
+        saver.setup()
+        yield saver
 
 
-def _get_graph():
-    global _graph
-    if _graph is None:
-        builder = StateGraph(NILGraphState)
-        builder.add_node("content_agent_node", _content_agent_node)
-        builder.add_node("compliance_agent_node", _compliance_agent_node)
-        builder.add_node("hitl_node", _hitl_node)
-        builder.add_node("publisher_agent_node", _publisher_agent_node)
-        builder.add_edge(START, "content_agent_node")
-        builder.add_edge("content_agent_node", "compliance_agent_node")
-        builder.add_edge("compliance_agent_node", "hitl_node")
-        builder.add_conditional_edges(
-            "hitl_node",
-            _route_after_review,
-            {
-                "content_agent_node": "content_agent_node",
-                "publisher_agent_node": "publisher_agent_node",
-            },
-        )
-        builder.add_edge("publisher_agent_node", END)
-        _graph = builder.compile(checkpointer=_build_checkpointer())
-    return _graph
+def _build_graph(checkpointer: PostgresSaver):
+    builder = StateGraph(NILGraphState)
+    builder.add_node("content_agent_node", _content_agent_node)
+    builder.add_node("compliance_agent_node", _compliance_agent_node)
+    builder.add_node("hitl_node", _hitl_node)
+    builder.add_node("publisher_agent_node", _publisher_agent_node)
+    builder.add_edge(START, "content_agent_node")
+    builder.add_edge("content_agent_node", "compliance_agent_node")
+    builder.add_edge("compliance_agent_node", "hitl_node")
+    builder.add_conditional_edges(
+        "hitl_node",
+        _route_after_review,
+        {
+            "content_agent_node": "content_agent_node",
+            "publisher_agent_node": "publisher_agent_node",
+        },
+    )
+    builder.add_edge("publisher_agent_node", END)
+    return builder.compile(checkpointer=checkpointer)
 
 
 def thread_config(thread_id: str) -> dict:
@@ -153,7 +159,10 @@ def start_generation(
         "captions": [],
         "status": ExecutionStatus.QUEUED,
     }
-    result = _get_graph().invoke(initial, config=thread_config(thread_id))
+    with _checkpointer() as checkpointer:
+        result = _build_graph(checkpointer).invoke(
+            initial, config=thread_config(thread_id)
+        )
     return _summarize(result)
 
 
@@ -170,10 +179,11 @@ def resume_generation(
         else ExecutionStatus.REVISION_REQUESTED
     )
     _store.assert_review_target(organization_id, execution_id, expected)
-    result = _get_graph().invoke(
-        Command(resume=review.model_dump(mode="json", by_alias=True)),
-        config=thread_config(thread_id),
-    )
+    with _checkpointer() as checkpointer:
+        result = _build_graph(checkpointer).invoke(
+            Command(resume=review.model_dump(mode="json", by_alias=True)),
+            config=thread_config(thread_id),
+        )
     return _summarize(result)
 
 
