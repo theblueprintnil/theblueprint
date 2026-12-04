@@ -372,3 +372,70 @@ Everything that can be checked without credentials now passes, so Phase C is a s
 - Deploy the pin, confirm `/ready` returns 200, then re-dispatch `a5e6c1a1-20d7-4f5e-b937-0c0bcbc352fc`.
 - Make engine builds reproducible (lock file or full pins) and run the suite against the resolved set before deploy.
 
+## 2026-12-04 — Engine operational status
+
+### Done this session
+
+- `agent-engine` pytest: 105 passed, 3 skipped (workstation, green).
+- `web` preflight: 9 passed, 0 failed, 3 warnings, 1 skipped (workstation, green).
+- `GET https://blueprint-agent-engine.vercel.app/ready` returns `200 {"status":"ok","checks":{"keys":true,"database":true}}` — gateway request path is live (AGENT_DATABASE_URL rotated on Vercel in prior session).
+- Pinned-PEM `kid` fix deployed: web-signed `kid=internal-web` tokens get `200` + JSON-RPC `-32602` (auth passes).
+- Opentelemetry pin `>=1.44.0,<1.46` deployed (`b0afa9b`); `/ready` healthy after redeploy.
+
+### Step 1 — DATABASE_URL fix (DONE 2026-12-04)
+
+- Set `DATABASE_URL` on the `my-nil-agent-engine` Vercel project (Production + Preview) to the session-pooler string matching `agent-engine/.env` (host `aws-0-us-east-1.pooler.supabase.com:5432`, postgres role, no Prisma-only query params). Redeployed.
+- `GET /ready` → `200 {"status":"ok","checks":{"keys":true,"database":true}}`.
+- `vercel logs` shows no `Cannot assign requested address` errors since the redeploy — only healthy `/ready` hits.
+- `AGENT_DATABASE_URL` unchanged (already confirmed `database:true` for the `app_agent` request path).
+
+### Step 2 — re-dispatch stuck execution (blocked: need private signing key)
+
+- Stuck execution `a5e6c1a1-20d7-4f5e-b937-0c0bcbc352fc` (`QUEUED`, 1 ledger entry `TASK_DISPATCHED`).
+- Re-dispatch requires a valid `kid=internal-web` RS256 JWT to call `agent.run`/`agent.resume`. The private signing key is NOT in the repo (only `agent-engine/keys/internal-web.public.pem` is committed); it lives only on the Vercel `my-nil-web` project as `AGENT_INTERNAL_JWT_KEY` (values hidden from CLI).
+- Cannot re-dispatch from this workstation without the private key or a pre-minted JWT.
+- After re-dispatch: follow to `PENDING_APPROVAL` → approve (`APPROVED` + `dispatchResume`).
+
+### Remaining (non-operational-blocking)
+
+- Product work: `startAgentGeneration` has no caller; `PLANS.DEMO.modules` = `opportunities, media-kit` (no `studio`); no code creates an `Athlete` row. Needs a PRD first.
+- Paused `my-nil` Vercel project (alias answers `DEPLOYMENT_PAUSED`); decide keep/remove.
+- Stripe / `SUPABASE_SERVICE_ROLE_KEY` on `my-nil-web` though runbook says unset; decide.
+- Clerk production keys (GO-LIVE Phase 4) — needed before `--prod`, not before engine operational.
+- `NEXT_PUBLIC_SUPABASE_URL` still points at deleted `xtirahfgkjmsvasekpyu` project (only matters for storage/realtime).
+
+## 2026-12-04 (session 2) — worker unblocked; LLM gateway billing is the last blocker
+
+### Corrections to earlier notes
+
+- `xtirahfgkjmsvasekpyu` is **not** deleted. Every DSN in `agent-engine/.env` and `web/.env` authenticates against it; it holds the full Prisma schema (22 tables), RLS policies, and the checkpoint tables. The "restored" project `ntbtiqznrkxgdoxtrswc` is **empty** (no `AgentTaskExecution`, no checkpoint tables) and only its `postgres` password matches the archived one. The live engine therefore talks to `xtirahfgkjmsvasekpyu`, and `agent-engine/.env` is correct as-is.
+- `app_agent`/`app_user`/`blueprint_admin` passwords on `ntbtiqznrkxgdoxtrswc` are NOT the archived ones (only `postgres` is), so the `reset_and_redispatch.py` DSN that was hardcoded in the prior session could never work. Those scripts (with embedded credentials) were deleted; the recovery script now reads `agent-engine/.env`.
+
+### `CREATE INDEX CONCURRENTLY cannot run inside a transaction block` — resolved, no code change
+
+- `checkpoint_migrations` already holds versions `0–9` (the full `PostgresSaver` migration set for `langgraph-checkpoint-postgres` 3.1.2) and `setup()` now completes locally against the live DB. The failure was a first-run migration path on a DB whose checkpoint schema did not yet exist; with the schema in place `setup()` is a no-op, so no autocommit/`CREATE INDEX CONCURRENTLY` change is needed.
+- `requirements.txt` pins `langgraph-checkpoint-postgres>=2.0.10` (unpinned): older 2.0.x releases batch the three `CREATE INDEX CONCURRENTLY` statements into one migration string, which psycopg sends as a single implicit transaction and Postgres rejects regardless of `autocommit=True`. Pinning the checkpoint package is worth doing before the next fresh-database bootstrap.
+
+### Real defect found and fixed — `OMNIROUTE_*` variables were never read
+
+- `Settings` declared `omni_route_base_url` etc., so pydantic-settings looked for `OMNI_ROUTE_BASE_URL`; the documented, `.env`, and Vercel variable names are all `OMNIROUTE_BASE_URL` (no underscore). Result: the client was always unconfigured (`agent-engine/agent_engine/llm.py:76`), and every run died with `OmniRoute gateway is not configured (OMNIROUTE_BASE_URL / OMNIROUTE_API_KEY)` even though both were set on Vercel for 37 days.
+- `agent-engine/agent_engine/config.py`: the five LLM settings now accept both spellings via `AliasChoices` (`OMNIROUTE_*` first, `OMNI_ROUTE_*` retained), `validate_by_name=True` keeps keyword construction working.
+- Regression tests added in `agent-engine/tests/test_config.py` for both spellings plus `LLM_TIMEOUT_SECONDS`. Full suite green; `pytest -W error::DeprecationWarning` on `test_config.py` is clean.
+
+### End-to-end worker verification (execution `a5e6c1a1-20d7-4f5e-b937-0c0bcbc352fc`)
+
+1. Reset `FAILED` → `QUEUED` directly (RLS is `FORCE`d on `AgentTaskExecution`/`AuditLog`, so the session needs `set_config('app.current_org_id', <org>, false)` — the `false` matters, a transaction-local set is lost in autocommit).
+2. `POST /agent/run` (JSON-RPC on `/agent/run`, not `/agent/task`) with an RS256 `kid=internal-web` token → `200 {"taskId":"8502ef0a-…"}`; Vercel Queues executed the worker immediately.
+3. Worker now passes auth, org resolution, the checkpointer context manager and the store writes; it stops at the LLM call.
+
+### Blocker: ngrok OmniRoute gateway is out of credit
+
+- `POST https://gateway.ngrok.ai/chat/completions` returns `HTTP 402 {"code":"credit_check_failed","metadata":{"ngrok_error_code":"ERR_NGROK_27206"}}` — "Credit check failed: no credits remaining". This is the only remaining reason the smoke run cannot reach `PENDING_APPROVAL`.
+- Nothing else in the chain is outstanding: `/ready` green, pinned-PEM auth green, dispatch green, worker green up to the model call.
+- Resolution options: top up the ngrok AI gateway credits, or repoint `OMNIROUTE_BASE_URL` / `OMNIROUTE_API_KEY` (Vercel, Production + Preview) at a funded OpenAI-compatible gateway. No code change needed either way.
+
+### Scratch tooling
+
+- `agent-engine/recover_execution.py` (kept, untracked, credential-free — reads `.env` and `keys/internal-web.private.pem`) performs reset → `task.get` → `agent.run` → poll. `check_setup.py`, `db_inspect.py`, `inspect_execution.py`, `probe_llm.py` are one-off diagnostics, also untracked and credential-free.
+- `.gitignore`: the previous session's root `.env*` line was narrowed to `.env`, `.env.local`, `.env.*.local` so `.env.example` files stay trackable.
+

@@ -51,3 +51,9 @@ Desktop.ini
 # Local-only deploy notes (holds live credentials - never commit)
 VERCEL-DEPLOYMENT.md
 DEPLOYMENT-PREVIEW.md
+
+# Local env files (agent-engine/.gitignore and web/.gitignore cover their own;
+# .env.example files stay tracked)
+.env
+.env.local
+.env.*.local

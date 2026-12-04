@@ -39,3 +39,10 @@
 - Only `web/src/components/marketing/site-header.tsx`, `web/src/lib/session.ts` and `web/src/proxy.ts` import Clerk; `session.ts` is server-side and only reached through protected routes.
 - Multi-line commit messages from PowerShell 5.1: build the body as an array `-join [char]10` and pass it with a single `git commit -m $m` (no backtick escapes, no double quotes in the text).
 - This push redeploys `web/` to `my-nil-web`; confirm with a browser smoke test (GO-LIVE Phase 7).
+
+## Correction — later on 2026-12-04 (superseded by `phase7-smoke-studio-2026-12-04.md`)
+
+- `vercel whoami` is authorized again (`theblueprintnil-4647`, team `my-nil-4647`).
+- `https://blueprint-agent-engine.vercel.app` is a live production alias of the same `my-nil-agent-engine` deployment as `my-nil-agent-engine-my-nil-4647.vercel.app`. The agent-card `url` is correct and `AGENT_PUBLIC_BASE_URL` is already set on Production.
+- `my-nil-web` already carries `AGENT_SERVICE_URL`, `AGENT_JWT_ISSUER`, `AGENT_JWT_AUDIENCE`, `AGENT_INTERNAL_JWT_KEY` and `AGENT_INTERNAL_JWT_KEY_ID` for Production and Preview (values hidden). Web's production URL is `https://blueprint-web-ten.vercel.app`.
+

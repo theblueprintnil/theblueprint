@@ -33,3 +33,30 @@ def test_settings_strips_non_libpq_params_from_both_dsns():
     )
     assert settings.database_url == "postgresql://admin:pw@h:5432/db"
     assert settings.agent_database_url == "postgresql://app_agent:pw@h:6543/db"
+
+
+def test_settings_reads_documented_omniroute_env_names(monkeypatch):
+    monkeypatch.setenv("OMNIROUTE_BASE_URL", "https://gateway.example/v1")
+    monkeypatch.setenv("OMNIROUTE_API_KEY", "ngrok_pat_test_value")
+    monkeypatch.setenv("OMNIROUTE_DEEPSEEK_MODEL", "deepseek-chat-test")
+    monkeypatch.setenv("OMNIROUTE_ZAI_MODEL", "glm-test")
+    monkeypatch.setenv("LLM_TIMEOUT_SECONDS", "12.5")
+
+    settings = Settings(_env_file=None)
+
+    assert settings.omni_route_base_url == "https://gateway.example/v1"
+    assert settings.omni_route_api_key == "ngrok_pat_test_value"
+    assert settings.omni_route_deepseek_model == "deepseek-chat-test"
+    assert settings.omni_route_zai_model == "glm-test"
+    assert settings.llm_timeout_seconds == 12.5
+
+
+def test_settings_still_accepts_underscored_omniroute_env_names(monkeypatch):
+    monkeypatch.delenv("OMNIROUTE_BASE_URL", raising=False)
+    monkeypatch.setenv("OMNI_ROUTE_BASE_URL", "https://legacy.example/v1")
+    monkeypatch.setenv("OMNI_ROUTE_API_KEY", "legacy-key")
+
+    settings = Settings(_env_file=None)
+
+    assert settings.omni_route_base_url == "https://legacy.example/v1"
+    assert settings.omni_route_api_key == "legacy-key"

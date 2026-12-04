@@ -1,7 +1,7 @@
 from functools import lru_cache
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
-from pydantic import field_validator
+from pydantic import AliasChoices, Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 NON_LIBPQ_PARAMS = frozenset(
@@ -34,17 +34,37 @@ def normalize_dsn(dsn: str | None) -> str | None:
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+        validate_by_name=True,
+    )
 
     database_url: str = "postgresql://postgres:postgres@localhost:5433/blueprint"
     redis_url: str = "redis://localhost:6379/0"
     celery_task_always_eager: bool = False
 
-    omni_route_base_url: str = "https://omniroute.example.com/v1"
-    omni_route_api_key: str = "YOUR_OMNIROUTE_API_KEY"
-    omni_route_deepseek_model: str = "deepseek-chat"
-    omni_route_zai_model: str = "glm-4-plus"
-    llm_timeout_seconds: float = 60.0
+    omni_route_base_url: str = Field(
+        default="https://omniroute.example.com/v1",
+        validation_alias=AliasChoices("OMNIROUTE_BASE_URL", "OMNI_ROUTE_BASE_URL"),
+    )
+    omni_route_api_key: str = Field(
+        default="YOUR_OMNIROUTE_API_KEY",
+        validation_alias=AliasChoices("OMNIROUTE_API_KEY", "OMNI_ROUTE_API_KEY"),
+    )
+    omni_route_deepseek_model: str = Field(
+        default="deepseek-chat",
+        validation_alias=AliasChoices("OMNIROUTE_DEEPSEEK_MODEL", "OMNI_ROUTE_DEEPSEEK_MODEL"),
+    )
+    omni_route_zai_model: str = Field(
+        default="glm-4-plus",
+        validation_alias=AliasChoices("OMNIROUTE_ZAI_MODEL", "OMNI_ROUTE_ZAI_MODEL"),
+    )
+    llm_timeout_seconds: float = Field(
+        default=60.0,
+        validation_alias=AliasChoices("LLM_TIMEOUT_SECONDS", "OMNIROUTE_TIMEOUT_SECONDS"),
+    )
 
     agent_publish_endpoint: str | None = None
 
