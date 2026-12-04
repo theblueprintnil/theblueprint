@@ -326,3 +326,30 @@ Everything that can be checked without credentials now passes, so Phase C is a s
 - `web/.env` carries no `AGENT_INTERNAL_JWT_KEY_PATH`, so the documented `npm run preflight -- --probe` can only SKIP its probe on this workstation (`loadEnv` merges process overrides solely for keys present in the file). Adding `AGENT_INTERNAL_JWT_KEY_PATH=../keys/internal-web.private.pem` and `AGENT_INTERNAL_JWT_KEY_ID=internal-web` (the `web/.env.example` shape) would make that gate runnable; left untouched because the approved plan kept `web/.env` unchanged.
 
 
+## 2026-12-04 — GO-LIVE Phase 7 smoke test (Studio dispatch)
+
+### Symptom and diagnosis
+
+- The browser cannot start a generation: `startAgentGeneration` (`web/src/lib/agent/actions.ts`) has no caller, `PLANS.DEMO.modules` has no `studio` entry (`web/src/lib/billing/plans.ts`), and no application code creates an `Athlete` row (only `web/prisma/seed.ts`). Both agent actions check the `studio` module first, so the Phase 7 Studio items are blocked for every new account; see the dated notes in `docs/GO-LIVE.md`.
+- Workstation replica of the action (same gates, then `withOrgContext` + `dispatchStart`) against the seeded tenant: the gateway answered 200 with a task id in 4 s, so token pairing, agent registration, RLS visibility and the Vercel Queues publish all work. The worker ran within a second and failed twice:
+  1. `_build_checkpointer()` raised `psycopg.OperationalError: connection is bad ... Cannot assign requested address` against `2600:1f18:6f7d:e801:ffb2:7538:c0f:a012`, the only record of `db.xtirahfgkjmsvasekpyu.supabase.co`. The engine's Vercel `DATABASE_URL` therefore uses the direct host, which Vercel functions cannot reach. `/ready` never tests this DSN.
+  2. The fallback `mark_failed()` then raised `NotNullViolation` on `"AuditLog"."id"`: `_audit()` inserted without `id`, and Prisma generates that default client-side. The rollback left execution `a5e6c1a1-20d7-4f5e-b937-0c0bcbc352fc` in `QUEUED` with no error.
+
+### Fix
+
+1. `agent-engine/agent_engine/store.py`: `_audit()` inserts `"id"` with `gen_random_uuid()` (covers all five call sites).
+2. `agent-engine/tests/test_store.py`: a parametrized assertion over the five call sites, plus a database-backed test (gated by `ENGINE_DB_TESTS=1`) that runs the real insert as `app_agent` under RLS inside `conn.transaction(force_rollback=True)`.
+3. Docs: `CHANGELOG.md`, `agent-engine/README.md`, `docs/GO-LIVE.md` (Phase 3 DSN rule, Phase 7 blockers).
+
+### Validation (2026-12-04)
+
+- Red/green: the new test fails 5/5 against the original `store.py` and passes 5/5 with the fix.
+- Engine pytest: 102 passed, 3 skipped (was 97 / 2). With `ENGINE_DB_TESTS=1`: `tests/test_store.py` 18 passed, and the `AuditLog` row count is unchanged afterwards (3, none engine-written).
+
+### Outstanding
+
+1. (console) Engine project `DATABASE_URL` (Production + Preview): the session-pooler string on `aws-0-us-east-1.pooler.supabase.com:5432` (the `agent-engine/.env` value); then redeploy.
+2. Commit and push the fix to `nil-origin/main` (`git push nil-origin main`).
+3. Re-dispatch `a5e6c1a1-20d7-4f5e-b937-0c0bcbc352fc` (still `QUEUED`) and follow it to `PENDING_APPROVAL`, then mirror the approve step. Next likely candidates: the OmniRoute key or URL, `PostgresSaver.setup()` through the session pooler, and the module-global psycopg connection kept by `_build_checkpointer()` on warm invocations.
+4. Product work (needs a PRD first): a start-generation entry point, athlete creation, and studio access for new organizations.
+

@@ -166,10 +166,11 @@ class Store:
         details: dict[str, Any],
     ) -> None:
         query = sql.SQL(
-            "INSERT INTO {audit} ({action}, {entity_type}, {entity_id}, {actor}, {details}, {org}, {created}) "
-            "VALUES (%s, %s, %s, %s, %s, %s, now())"
+            "INSERT INTO {audit} ({id}, {action}, {entity_type}, {entity_id}, {actor}, "
+            "{details}, {org}, {created}) VALUES (gen_random_uuid(), %s, %s, %s, %s, %s, %s, now())"
         ).format(
             audit=_AUDIT,
+            id=_col("id"),
             action=_col("action"),
             entity_type=_col("entityType"),
             entity_id=_col("entityId"),

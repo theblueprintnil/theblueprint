@@ -152,6 +152,39 @@ def test_mark_failed_writes_ledger_and_audit_log_in_tenant_transaction(store, po
     assert any(sql.startswith('INSERT INTO "AuditLog"') for sql in statements)
 
 
+def _audit_log_insert(pool: FakePool) -> tuple[str, object]:
+    return next((sql, params) for sql, params, _ in pool.log if sql.startswith('INSERT INTO "AuditLog"'))
+
+
+def _cancel(store: Store) -> None:
+    store.cancel_task(
+        ORG,
+        execution_id="exec-1",
+        actor=AuditActor(actor_type="agent", actor_id="agent-1", actor_jti="jti-1"),
+        reason="stale",
+    )
+
+
+@pytest.mark.parametrize(
+    "operation",
+    [
+        lambda store: store.mark_failed(ORG, "exec-1", "boom"),
+        lambda store: store.mark_published(ORG, "exec-1", "https://publish.example/x"),
+        lambda store: store.persist_pending_approval(ORG, "exec-1", ComplianceReport(score=0.9), []),
+        lambda store: store.expire_if_due(ORG, "exec-1"),
+        _cancel,
+    ],
+    ids=["mark_failed", "mark_published", "persist_pending_approval", "expire_if_due", "cancel_task"],
+)
+def test_audit_log_insert_generates_id_in_sql(store, pool, operation):
+    pool.row = EXECUTION_ROW
+    operation(store)
+    statement, params = _audit_log_insert(pool)
+    assert statement.startswith('INSERT INTO "AuditLog" ("id", "action"')
+    assert "VALUES (gen_random_uuid(), %s" in statement
+    assert len(params) == 6
+
+
 def test_persist_pending_approval_scopes_every_write(store, pool):
     store.persist_pending_approval(ORG, "exec-1", ComplianceReport(score=0.9), [{"id": "v1"}])
     statements = _statements(pool)
@@ -214,6 +247,46 @@ def test_app_agent_connection_resolves_tenant_context_under_rls():
         row = conn.execute("select current_setting('app.current_org_id', true) as ctx").fetchone()
     assert row["ctx"] == "rls-probe-org"
     assert store.get_execution("rls-probe-org", "00000000-0000-0000-0000-000000000000") is None
+
+
+@pytest.mark.skipif(
+    not DB_TESTS_ENABLED, reason="set ENGINE_DB_TESTS=1 to run DB-backed store tests"
+)
+def test_audit_log_insert_satisfies_table_constraints_under_rls():
+    import psycopg
+
+    from agent_engine.config import get_settings
+
+    settings = get_settings()
+    with psycopg.connect(settings.database_url, connect_timeout=10.0) as conn:
+        organization_id = conn.execute(
+            'SELECT "id" FROM "Organization" ORDER BY "createdAt" LIMIT 1'
+        ).fetchone()[0]
+    store = Store.request_store(settings)
+    store._ensure_pool_open()
+    entity_id = "00000000-0000-0000-0000-000000000000"
+    try:
+        with store._pool.connection(timeout=10.0) as conn:
+            with conn.transaction(force_rollback=True):
+                conn.execute(
+                    "SELECT set_config('app.current_org_id', %s, true)", (organization_id,)
+                )
+                store._audit(
+                    conn,
+                    organization_id=organization_id,
+                    actor_id=None,
+                    action="AGENT_EXECUTION_FAILED",
+                    entity_id=entity_id,
+                    details={"reason": "audit insert probe"},
+                )
+                row = conn.execute(
+                    'SELECT "id" FROM "AuditLog" WHERE "organizationId" = %s AND "entityId" = %s',
+                    (organization_id, entity_id),
+                ).fetchone()
+        assert row is not None
+        assert row["id"]
+    finally:
+        store._pool.close()
 
 
 def test_org_transaction_forwards_connection_timeout(store, pool):
