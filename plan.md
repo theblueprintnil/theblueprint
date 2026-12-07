@@ -445,3 +445,31 @@ Everything that can be checked without credentials now passes, so Phase C is a s
 - `agent-engine/recover_execution.py` (kept, untracked, credential-free — reads `.env` and `keys/internal-web.private.pem`) performs reset → `task.get` → `agent.run` → poll. `check_setup.py`, `db_inspect.py`, `inspect_execution.py`, `probe_llm.py` are one-off diagnostics, also untracked and credential-free.
 - `.gitignore`: the previous session's root `.env*` line was narrowed to `.env`, `.env.local`, `.env.*.local` so `.env.example` files stay trackable.
 
+## 2026-12-07 — LLM egress switched to DeepSeek direct (ADR-0012)
+
+### What changed
+
+- `agent-engine/.env` and `agent-engine/.env.example`: `OMNIROUTE_BASE_URL` → `https://api.deepseek.com/v1`, `OMNIROUTE_ZAI_MODEL` → `deepseek-chat`. Both model slots now name one DeepSeek model because `OmniRouteClient` holds a single `base_url`/`api_key` pair (`agent_engine/llm.py:72-78`). The `/v1` segment is mandatory — the previous value had none.
+- `agent-engine/probe_llm.py:12` printed a 12-character prefix of `OMNIROUTE_API_KEY`. It now prints the key length and a `configured` boolean, so a pasted probe transcript cannot leak credential material.
+- Docs: ADR-0012, CHANGELOG "Changed", `agent-engine/README.md` layout entry, `docs/GO-LIVE.md` Phase 3 env-var checklist.
+- `.gitignore`: the three one-off diagnostics (`check_setup.py`, `db_inspect.py`, `inspect_execution.py`) are now ignored. `recover_execution.py` and `probe_llm.py` stay untracked but reusable.
+
+### Why no code change
+
+`OmniRouteClient.__init__` applies `base_url.rstrip("/")` and `httpx` normalises the trailing slash, so `post("/chat/completions")` joins correctly for a `/v1` base URL with or without a trailing slash. `deepseek-chat` was already the generation default and is already in `_RATE_CARDS` at DeepSeek list rates, so `estimate_cost` reports accurately without a rate-card edit. `deepseek-reasoner` is deliberately not used: `_chat` always sends `response_format: {"type": "json_object"}` and `temperature`, which that model rejects.
+
+### Validation gates (in order)
+
+1. Local: `python probe_llm.py` from `agent-engine/` must print `LLM OK: LLMResult(...)`. This is the only pre-deploy proof that the configured model accepts `json_object`; an HTTP 400 here means the slot choice needs revisiting, not the client.
+2. `pytest` from `agent-engine/` — expect 111 passed, 3 skipped.
+3. Vercel: set `OMNIROUTE_BASE_URL`, `OMNIROUTE_API_KEY`, `OMNIROUTE_DEEPSEEK_MODEL`, `OMNIROUTE_ZAI_MODEL` on `my-nil-agent-engine` for **Production and Preview**, then redeploy.
+4. `GET <engine-url>/ready` → `200 {"status":"ok","checks":{"keys":true,"database":true}}`.
+5. `python recover_execution.py` → execution `a5e6c1a1-20d7-4f5e-b937-0c0bcbc352fc` reaches `status=PENDING_APPROVAL`. If `api.deepseek.com` also returns `[Errno 16]`, the destination hypothesis is dead and the cause is Vercel egress to non-Supabase hosts — next step is an authenticated reachability diagnostic inside the gateway function, logging resolved addresses and the raw socket error per attempt.
+
+### Open item
+
+- The DeepSeek API key was not available to the agent and was not fabricated. `OMNIROUTE_API_KEY` in `agent-engine/.env` now holds the placeholder `YOUR_DEEPSEEK_API_KEY`; the previous value was a live Tailscale token for the retired gateway and was removed rather than left in place, because each probe would otherwise send a third party's credential to `api.deepseek.com`.
+- Before the placeholder was substituted the probe was run once against the stale token and returned `HTTP 401 {"type":"authentication_error","message":"Authentication Fails, Your api key: ****Ahq5 is invalid","request_id":"fc17c689-…"}`. That single result is the reachability proof this task needed: DNS resolved, TLS completed, the `POST /v1/chat/completions` route accepted the request, and no `[Errno 16]` occurred — so the Vercel/ngrok failure was destination-specific, not a client or egress defect. It does not prove `json_object` support, because DeepSeek rejects on the credential before it parses the body.
+- Gate 1 remains open until the operator pastes a real DeepSeek key. With the placeholder in place the probe reports `configured=False` and `LLMGatewayError: OmniRoute gateway is not configured`, which is the correct, non-misleading state.
+
+

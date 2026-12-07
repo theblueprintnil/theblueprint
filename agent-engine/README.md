@@ -6,7 +6,7 @@ LangGraph + Celery orchestration for The Blueprint NIL content generation, compl
 
 - `agent_engine/schemas.py` — Pydantic v2 domain models and JSON-RPC 2.0 / A2A envelopes.
 - `agent_engine/audit.py` — canonical JSON, SHA-256 chain hashing, and chain verification for the A2A audit ledger.
-- `agent_engine/llm.py` — OmniRoute (OpenAI-compatible) gateway routing to DeepSeek and Z.ai.
+- `agent_engine/llm.py` — OpenAI-compatible chat client (`OmniRouteClient`) and its swap point. Holds one `base_url` + one `api_key`, so both model slots must share a provider; the default egress is DeepSeek direct (`https://api.deepseek.com/v1`, ADR-0012).
 - `agent_engine/rules.py` — deterministic FTC / NCAA / brand-exclusivity compliance checks.
 - `agent_engine/store.py` — tenant-scoped PostgreSQL persistence (status machine, hash-chained `A2AAuditEntry` ledger, `AuditLog` dual-write). Every statement goes through `org_transaction`, which opens the pool on first use, runs inside one transaction, and sets `app.current_org_id`, so the RLS-bound `app_agent` role only ever sees the caller's tenant.
 - `agent_engine/agents_workflow.py` — LangGraph graph with Content, Compliance, HITL pause, and Publisher nodes.
