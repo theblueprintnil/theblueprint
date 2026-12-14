@@ -36,6 +36,9 @@ agent-engine/keys/*.private.pem
 agent-engine/check_setup.py
 agent-engine/db_inspect.py
 agent-engine/inspect_execution.py
+agent-engine/probe_llm.py
+agent-engine/recover_execution.py
+agent-engine/resume_execution.py
 
 # Logs
 logs/
