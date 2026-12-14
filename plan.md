@@ -531,5 +531,26 @@ Three production deployments carrying a failure-path diagnostic (`llm.py` embeds
 
 ### Follow-ups
 
-- Orphan project `agent-engine` (`prj_Ai76…`) left paused; delete or release `agent-engine-sandy.vercel.app` at will.
-- `netdiag` hook in `llm.py` still present; remove now that the root cause is known.
+- ~~Orphan project `agent-engine` (`prj_Ai76…`) left paused; delete or release `agent-engine-sandy.vercel.app` at will.~~ Deleted 2026-12-14.
+- ~~`netdiag` hook in `llm.py` still present; remove now that the root cause is known.~~ Removed 2026-12-14.
+
+## 2026-12-14 — Cleanup and approve/resume validation (engine fully green)
+
+### Changes
+
+- Removed `agent-engine/agent_engine/netdiag.py` and reverted `llm.py` failure handling to `raise LLMGatewayError(f"OmniRoute request failed: {exc}") from exc` (commit `b3adfc7`).
+- `.gitignore` now excludes the agent-engine scratch scripts `probe_llm.py`, `recover_execution.py`, `resume_execution.py`.
+- `LLM_TIMEOUT_SECONDS` left Production-only: `vercel env add … preview` prompts for a Preview branch and the CLI 59.5 prompt is not pipeable, so Preview keeps the code default. Production is set to `8`.
+- Deleted the orphan Vercel project `agent-engine` (`prj_Ai76XfE0KIm096N9J2ywZf4Z6UjP`), releasing `agent-engine-sandy.vercel.app`.
+
+### Validation
+
+- Local suite (`agent-engine/.venv/Scripts/python.exe -m pytest`): 111 passed, 3 skipped.
+- Push `b7d63be..b3adfc7` to `nil-origin` `main`; build `my-nil-agent-engine-6o9uw7aq6-my-nil-4647.vercel.app` Ready; `GET /ready` on `blueprint-agent-engine.vercel.app` -> `{"status":"ok","checks":{"keys":true,"database":true}}`.
+- Approve/resume leg (`resume_execution.py`, execution `a5e6c1a1-20d7-4f5e-b937-0c0bcbc352fc`): `PENDING_APPROVAL` -> row set `APPROVED` -> `POST /agent/resume` (`agent.resume`, `decision=APPROVED`) 200 `taskId=5664ed12-8011-4060-91bb-969e62aedcf5` -> poll 1 `status=PUBLISHED`, `state=completed`, `errorMessage=null`, `publishedPostUrl=https://publish.theblueprint.local/11c88ece-e8f5-4361-a02f-4ecd4ecee211/v1`, `auditSequence=69`.
+- The stub `publishedPostUrl` is expected: `AGENT_PUBLISH_ENDPOINT` is unset, so `PublishGateway.publish` returns the local placeholder host. Wiring a real publisher remains a separate decision.
+- Env parity on `my-nil-agent-engine`: `DATABASE_URL`, `AGENT_DATABASE_URL`, `OMNIROUTE_*` (four), `AGENT_JWT_ISSUER`, `AGENT_JWT_AUDIENCE`, `AGENT_PINNED_PEM_DIR`, `AGENT_PUBLIC_BASE_URL`, `AGENT_INTERNAL_JWT_KEY` present on Production + Preview; `LLM_TIMEOUT_SECONDS` Production only (see above).
+
+### Remaining
+
+- No caller exists in the web app for `startAgentGeneration` / athlete creation, so Studio still cannot start a generation (product gap, separate from engine ops).
