@@ -6,6 +6,9 @@
     },
     "worker.py": {
       "maxDuration": 300
+    },
+    "subscriber.py": {
+      "maxDuration": 300
     }
   }
 }

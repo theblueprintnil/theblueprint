@@ -24,7 +24,7 @@ dependencies = [
 entrypoint = "agent_engine.api:app"
 
 [[tool.vercel.subscribers]]
-entrypoint = "worker:app"
+entrypoint = "subscriber:app"
 
 [tool.pytest.ini_options]
 pythonpath = ["."]
