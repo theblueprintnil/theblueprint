@@ -47,7 +47,7 @@ def test_client_defers_http_client_creation(monkeypatch):
     assert created[0]["trust_env"] is False
 
 
-def test_http_transport_pins_ipv4_and_retries(monkeypatch):
+def test_http_transport_retries_connect_failures(monkeypatch):
     transports: list[dict] = []
 
     class DummyTransport:
@@ -70,7 +70,7 @@ def test_http_transport_pins_ipv4_and_retries(monkeypatch):
     client = build_client()
     client._http()
 
-    assert transports == [{"local_address": "0.0.0.0", "retries": 2}]
+    assert transports == [{"retries": 2}]
 
 
 def test_close_releases_client_and_allows_rebuild(monkeypatch):

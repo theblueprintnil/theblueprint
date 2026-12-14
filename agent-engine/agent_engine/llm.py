@@ -86,7 +86,7 @@ class OmniRouteClient:
                     "Content-Type": "application/json",
                 },
                 timeout=self._timeout,
-                transport=httpx.HTTPTransport(local_address="0.0.0.0", retries=2),
+                transport=httpx.HTTPTransport(retries=2),
                 trust_env=False,
             )
         return self._client
@@ -130,7 +130,8 @@ class OmniRouteClient:
         try:
             response = self._http().post("/chat/completions", json=payload)
         except httpx.HTTPError as exc:
-            raise LLMGatewayError(f"OmniRoute request failed: {exc}") from exc
+            from .netdiag import run_diagnostics
+            raise LLMGatewayError(f"OmniRoute request failed: {exc} | diag={json.dumps(run_diagnostics())}") from exc
         if response.status_code != 200:
             raise LLMGatewayError(
                 f"OmniRoute returned HTTP {response.status_code}: {response.text[:300]}"

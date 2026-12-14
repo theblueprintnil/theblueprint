@@ -1,4 +1,4 @@
-﻿# plan.md - Step 0: close pre-deploy local gates (GO-LIVE Phase 3 prep)
+# plan.md - Step 0: close pre-deploy local gates (GO-LIVE Phase 3 prep)
 
 Date: 2026-10-19. Scope: local workstation files only. No tracked files change; nothing to commit.
 
@@ -473,3 +473,36 @@ Everything that can be checked without credentials now passes, so Phase C is a s
 - Gate 1 remains open until the operator pastes a real DeepSeek key. With the placeholder in place the probe reports `configured=False` and `LLMGatewayError: OmniRoute gateway is not configured`, which is the correct, non-misleading state.
 
 
+
+## 2026-12-14 — DeepSeek cutover executed; worker egress isolated to the queue-consumer sandbox
+
+### Completed
+
+- `.env` corrected: `OMNIROUTE_BASE_URL=https://api.deepseek.com/v1`, `OMNIROUTE_ZAI_MODEL=deepseek-chat`, duplicate `OMNIROUTE_API_KEY` and stray `OMNIROUTE_MODEL=auto` removed. Local probe: `LLM OK: LLMResult(content='{"ok": true}', model='deepseek-chat', ...)`. Suite exit 0.
+- Vercel: the first `vercel env add` batch from the repository root targeted `my-nil-web` (CLI default project), not `my-nil-agent-engine`; `agent-engine/` had zero variables, which is why `/ready` reported `127.0.0.1:5433`. All nine variables were re-added from `agent-engine/` (linked by `.vercel/project.json` to `prj_Ai76XfE0KIm096N9J2ywZf4Z6UjP`) for Production and Preview: `OMNIROUTE_*` (4), `DATABASE_URL`, `AGENT_DATABASE_URL`, `AGENT_PINNED_PEM_DIR`, `AGENT_JWT_ISSUER`, `AGENT_JWT_AUDIENCE`.
+- `GET /ready` on both `agent-engine-sandy.vercel.app` and `blueprint-agent-engine.vercel.app` returns `200 {"status":"ok","checks":{"keys":true,"database":true}}`. An intervening `PoolTimeout` was a transient Supabase pooler-node fault: `ENOTFOUND tenant/user` from three ELB addresses cleared on retry, and `app_agent.xtirahfgkjmsvasekpyu` authenticates 3/3 afterwards. The role exists; no migration is owed.
+- Dispatch chain green end to end: `reset_execution` (now `AGENT_DATABASE_URL`, one explicit transaction, transaction-local `set_config` because `:6543` is a transaction pooler), `task.get` 200, `agent.run` 200, worker consumes.
+- Fixed `DuplicatePreparedStatement`: `ConnectionPool(..., kwargs={"row_factory": dict_row, "prepare_threshold": None})`. Hit twice live on dispatch before the change.
+- Removed the speculative `local_address="0.0.0.0"` pin from the LLM transport; `test_llm.py` updated.
+
+### Isolation record
+
+A `/debug/net` endpoint (since removed) run inside the gateway function returned: raw IPv4 `3.173.21.63:443` OK; raw IPv6 `errno=99 Cannot assign requested address` (no IPv6 egress); `httpx` plain 401; `httpx` with the exact production transport 401; `httpx` with `getaddrinfo` filtered to AF_INET 401. `api.deepseek.com` is a CloudFront CNAME publishing both AAAA and A.
+
+| Path | Gateway function | Queue-consumer (worker) |
+|---|---|---|
+| Python socket to `api.deepseek.com:443` | OK (401) | `[Errno 16] Device or resource busy` |
+| libpq to `aws-0-us-east-1.pooler.supabase.com:6543` | OK | OK |
+
+So the failure is not DNS, not IPv6 fall-through, not the transport pin, and not the destination: it is the worker sandbox refusing a Python-socket connect on 443 while permitting libpq on 6543.
+
+### Blocker: the queue consumer does not roll over on deploy
+
+Three production deployments carrying a failure-path diagnostic (`llm.py` embeds `netdiag.run_diagnostics()` JSON in `LLMGatewayError`) produced `errorMessage` in the exact pre-hook wording, `auditSequence` 15, 17, 19, 21, 23. The gateway on the same deployment serves the new code, and `vercel logs` for that deployment shows no consumer activity. `vercel --force` plus a 100 s recycle window changed nothing. The consumer binding is dashboard state outside the CLI surface (`vercel api list` exposes no queue endpoints in CLI 59.5).
+
+### Next
+
+1. Dashboard: re-bind the Vercel Queue consumer for `my-nil-agent-engine` to the current production deployment (or pause and resume it), then dispatch once more. The embedded diagnostic will land in `errorMessage` and state whether raw IPv4 also fails inside the worker.
+2. If raw IPv4 fails in the worker: route LLM egress through a context that can open 443 (the gateway function, or a Supabase Edge Function reached over the pooler path), since that is the only boundary that differs.
+3. If raw IPv4 succeeds in the worker: the fault is in `httpcore`'s address handling under that sandbox and the fix is client-side.
+4. Remove the `netdiag` hook from `llm.py` once the root cause is known.

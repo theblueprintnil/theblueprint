@@ -52,7 +52,7 @@ class Store:
             min_size=1,
             max_size=5,
             open=False,
-            kwargs={"row_factory": dict_row},
+            kwargs={"row_factory": dict_row, "prepare_threshold": None},
         )
         self._open_lock = threading.Lock()
         self._pool_opened = False
