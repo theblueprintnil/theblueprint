@@ -506,3 +506,30 @@ Three production deployments carrying a failure-path diagnostic (`llm.py` embeds
 2. If raw IPv4 fails in the worker: route LLM egress through a context that can open 443 (the gateway function, or a Supabase Edge Function reached over the pooler path), since that is the only boundary that differs.
 3. If raw IPv4 succeeds in the worker: the fault is in `httpcore`'s address handling under that sandbox and the fix is client-side.
 4. Remove the `netdiag` hook from `llm.py` once the root cause is known.
+
+## 2026-12-14 — Resolution: dispatcher hit the wrong Vercel project, not a stale consumer
+
+### Root cause
+
+- Two Vercel projects exist in team `team_v7M8ht3fKEwOnl3y5LoVkaR7`:
+  - `my-nil-agent-engine` (`prj_Wrlk2L4zBq9qvARlGYr24gFyfJvz`) — git-linked to `theblueprintnil/my-nil` @ `main`, `rootDirectory=agent-engine`, owns `blueprint-agent-engine.vercel.app`.
+  - `agent-engine` (`prj_Ai76XfE0KIm096N9J2ywZf4Z6UjP`) — no git link, aliases `agent-engine-sandy.vercel.app` (paused) and `agent-engine-my-nil-4647.vercel.app`.
+- `agent-engine/.vercel/project.json` pointed at `prj_Ai76…`, so every local `vercel --prod` and every CLI `vercel env add` landed on the orphan project. The canonical project stayed on the pre-fix build (`58cdf2a`) and the old OmniRoute env (`OMNIROUTE_BASE_URL=https://api.omniroute.ai/v1`).
+- That explains the "stale queue consumer": `recover_execution.py` dispatches to `blueprint-agent-engine.vercel.app`, which served old code with no `netdiag` hook. No queue defect. The `[Errno 16]` is the worker sandbox failing to resolve/dial `api.omniroute.ai`.
+
+### Changes applied
+
+- `agent-engine/.vercel/project.json` repointed to `prj_Wrlk2L4zBq9qvARlGYr24gFyfJvz` (`my-nil-agent-engine`).
+- Pushed local `main` to `nil-origin` (`58cdf2a..f8633ca`); git-integration build `dpl_8u9mRTCzk5JnKFv1WsPo3mQhgxhP` READY and promoted to `blueprint-agent-engine.vercel.app`.
+- `LLM_TIMEOUT_SECONDS=8` added (Production) to `my-nil-agent-engine`.
+- Patched `OMNIROUTE_BASE_URL=https://api.deepseek.com/v1`, `OMNIROUTE_API_KEY`, `OMNIROUTE_ZAI_MODEL=deepseek-chat`, `OMNIROUTE_DEEPSEEK_MODEL=deepseek-chat` on `my-nil-agent-engine` (production + preview); redeployed (`my-nil-agent-engine-jr8sddy29-my-nil-4647.vercel.app`) and aliased.
+
+### Validation
+
+- `GET /ready` -> `{"status":"ok","checks":{"keys":true,"database":true}}`.
+- `recover_execution.py`: `FAILED` -> reset -> `QUEUED` -> `agent.run` 200 -> poll http=200 `PENDING_APPROVAL`, `state=staged`, `errorMessage=null`.
+
+### Follow-ups
+
+- Orphan project `agent-engine` (`prj_Ai76…`) left paused; delete or release `agent-engine-sandy.vercel.app` at will.
+- `netdiag` hook in `llm.py` still present; remove now that the root cause is known.
