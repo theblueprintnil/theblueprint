@@ -23,7 +23,7 @@ export const PLANS: Record<PlanId, PlanConfig> = {
     priceIdEnv: '',
     seatsLimit: 1,
     aiCreditsMonthly: 25,
-    modules: ['opportunities', 'media-kit'],
+    modules: ['opportunities', 'media-kit', 'studio'],
   },
   STARTER: {
     id: 'STARTER',

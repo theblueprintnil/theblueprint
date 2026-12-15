@@ -2,8 +2,12 @@ import { cookies } from 'next/headers'
 import { redirect } from 'next/navigation'
 
 import { ApprovalCard } from '@/components/agent/ApprovalCard'
+import { AthleteProfileForm } from '@/components/agent/AthleteProfileForm'
+import { StartGenerationForm } from '@/components/agent/StartGenerationForm'
 import { EmptyState } from '@/components/state'
-import { listPendingApprovals } from '@/lib/agent/queries'
+import { getEntitlementSnapshot } from '@/lib/billing/entitlements'
+import { listOrganizationAthletes, listPendingApprovals } from '@/lib/agent/queries'
+import { hasStudioModule } from '@/lib/agent/studio-access'
 import { resolveActiveOrganization } from '@/lib/organizations'
 import { getSessionUser } from '@/lib/session'
 
@@ -18,7 +22,14 @@ export default async function StudioPage() {
     store.get('blueprint_org')?.value ?? user.currentOrganizationId,
   )
   if (!org) redirect('/onboarding')
-  const executions = await listPendingApprovals(user.id, org.id)
+
+  const [executions, athletes, snapshot] = await Promise.all([
+    listPendingApprovals(user.id, org.id),
+    listOrganizationAthletes(org.id),
+    getEntitlementSnapshot(org.id),
+  ])
+  const studioEnabled = snapshot !== null && hasStudioModule(snapshot)
+  const myAthlete = athletes.find((athlete) => athlete.userId === user.id) ?? null
 
   return (
     <div className="space-y-6">
@@ -30,21 +41,41 @@ export default async function StudioPage() {
             publishing.
           </p>
         </div>
-        <p className="text-xs text-zinc-400">Refreshes automatically after each decision.</p>
       </div>
 
-      {executions.length === 0 ? (
-        <EmptyState
-          title="Approval queue empty"
-          description="New caption drafts from the content agent will appear here for your review."
+      {!studioEnabled ? (
+        <div className="rounded-2xl border border-zinc-200 bg-white p-5">
+          <h2 className="text-sm font-semibold uppercase tracking-wide text-zinc-500">
+            Studio unavailable
+          </h2>
+          <p className="mt-2 text-sm text-zinc-600">Content studio is not enabled on your plan.</p>
+        </div>
+      ) : myAthlete ? (
+        <StartGenerationForm
+          athletes={athletes.map(({ id, name, sport, school }) => ({ id, name, sport, school }))}
+          defaultAthleteId={myAthlete.id}
         />
       ) : (
-        <div className="space-y-6">
-          {executions.map((execution) => (
-            <ApprovalCard key={execution.id} execution={execution} />
-          ))}
-        </div>
+        <AthleteProfileForm defaultName={user.name} />
       )}
+
+      <section className="space-y-4">
+        <h2 className="text-sm font-semibold uppercase tracking-wide text-zinc-500">
+          Approval queue
+        </h2>
+        {executions.length === 0 ? (
+          <EmptyState
+            title="Approval queue empty"
+            description="New caption drafts from the content agent will appear here for your review."
+          />
+        ) : (
+          <div className="space-y-6">
+            {executions.map((execution) => (
+              <ApprovalCard key={execution.id} execution={execution} />
+            ))}
+          </div>
+        )}
+      </section>
     </div>
   )
 }

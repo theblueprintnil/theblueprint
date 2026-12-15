@@ -87,8 +87,8 @@ npm run preflight -- --prod       # enforce live keys (Clerk pk_/sk_live_, https
 ## Phase 7 — Smoke test
 
 - [ ] `/signup` → `/onboarding` → organization created, signed in as OWNER, 7-day DEMO entitlement
-- [ ] Studio dispatch reaches the engine; execution lands in `PENDING_APPROVAL` with a rendered approval card — blocked 2026-12-04: no page calls `startAgentGeneration`, the `DEMO` plan has no `studio` module, and nothing creates an `Athlete` row for a new sign-up
-- [ ] Approve / request revision → resume task transitions the execution (Vercel Queues redelivery-safe) — blocked by the same three gaps until a `PENDING_APPROVAL` execution exists for the signed-in organization
+- [ ] Studio dispatch reaches the engine; execution lands in `PENDING_APPROVAL` with a rendered approval card — unblocked 2026-12-15: `/app/studio` now renders the athlete-profile step (`createAthleteProfile`) and the campaign-brief form calling `startAgentGeneration`, and `PLANS.DEMO` includes the `studio` module (PRD `docs/prd/studio-dispatch.md`); browser smoke test runnable
+- [ ] Approve / request revision → resume task transitions the execution (Vercel Queues redelivery-safe) — unblocked 2026-12-15 by the same change; the existing `ApprovalCard` performs the approve/revision leg
 - [ ] Billing-disabled behaviour holds: `/app/settings/billing` renders, and `/api/billing/checkout` returns the configuration error rather than a crash loop
 - [ ] _(once billing is enabled — deferred at launch)_ `/app/settings/billing` upgrade → Checkout completes → entitlement updates from the verified webhook only
 - [ ] _(once billing is enabled — deferred at launch)_ Stripe dashboard shows webhook deliveries returning 2xx

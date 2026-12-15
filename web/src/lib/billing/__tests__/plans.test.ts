@@ -25,6 +25,16 @@ describe('PLANS', () => {
     expect(DEMO_DURATION_DAYS).toBe(7)
   })
 
+  it('demo includes the studio module so new sign-ups can dispatch', () => {
+    expect(PLANS.DEMO.modules).toContain('studio')
+  })
+
+  it('every paid plan includes the studio module', () => {
+    for (const plan of PAID_PLANS) {
+      expect(plan.modules).toContain('studio')
+    }
+  })
+
   it('paid plans list excludes demo', () => {
     expect(PAID_PLANS.map((p) => p.id)).toEqual(['STARTER', 'GROWTH', 'PREMIUM'])
   })

@@ -45,3 +45,21 @@ export async function listPendingApprovals(
   })
   return rows.map(toAgentExecutionView)
 }
+
+export interface StudioAthlete {
+  id: string
+  userId: string
+  name: string
+  sport: string
+  school: string
+}
+
+export async function listOrganizationAthletes(
+  organizationId: string,
+): Promise<StudioAthlete[]> {
+  return prismaAuth.athlete.findMany({
+    where: { user: { memberships: { some: { organizationId } } } },
+    select: { id: true, userId: true, name: true, sport: true, school: true },
+    orderBy: { createdAt: 'asc' },
+  })
+}

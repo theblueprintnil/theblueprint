@@ -5,15 +5,17 @@ import { revalidatePath } from 'next/cache'
 import { cookies } from 'next/headers'
 import { randomUUID } from 'node:crypto'
 
-import { getEntitlementSnapshot, type EntitlementSnapshot } from '@/lib/billing/entitlements'
+import { getEntitlementSnapshot } from '@/lib/billing/entitlements'
 import { prismaAuth, withOrgContext } from '@/lib/db'
 import { getMembershipRole, resolveActiveOrganization } from '@/lib/organizations'
 import { atLeast, can } from '@/lib/permissions'
 import { getSessionUser } from '@/lib/session'
 
 import { dispatchCancelTask, dispatchResume, dispatchStart } from './celery-client'
+import { hasStudioModule } from './studio-access'
 import { resolveAgeTier } from './tier'
 import type { AgentActionState, ApprovalDecision, BriefInput } from './types'
+import { validateAthleteProfileInput, validateCampaignBriefInput } from './validation'
 
 interface ReviewInput {
   executionId: string
@@ -23,6 +25,14 @@ interface ReviewInput {
 interface StartInput {
   athleteId: string
   brief: Omit<BriefInput, 'athleteId' | 'tenantId'>
+}
+
+export interface CreateAthleteProfileInput {
+  name: string
+  sport: string
+  school: string
+  dateOfBirth?: string | null
+  bio?: string | null
 }
 
 async function requireAuthorizedUser() {
@@ -35,13 +45,6 @@ async function requireAuthorizedUser() {
   )
   if (!org) throw new Error('No active organization. Finish onboarding first.')
   return { user, org }
-}
-
-function hasStudioModule(snapshot: EntitlementSnapshot): boolean {
-  const modules = snapshot.modules as string[] | Record<string, boolean> | null
-  if (!modules) return false
-  if (Array.isArray(modules)) return modules.includes('studio')
-  return modules['studio'] === true
 }
 
 async function requireStudioEntitlement(organizationId: string): Promise<void> {
@@ -152,6 +155,58 @@ export async function requestAgentRevision(input: ReviewInput): Promise<AgentAct
   return recordReviewDecision(input, 'REVISION_REQUESTED')
 }
 
+export async function createAthleteProfile(
+  input: CreateAthleteProfileInput,
+): Promise<AgentActionState> {
+  try {
+    const { user, org } = await requireAuthorizedUser()
+    const role = await getMembershipRole(user.id, org.id)
+    if (!role) return { ok: false, error: 'You are not a member of this organization.' }
+    if (!can(role, 'manage_content')) {
+      return { ok: false, error: 'Your role cannot create an athlete profile.' }
+    }
+    const invalid = validateAthleteProfileInput(input)
+    if (invalid) return { ok: false, error: invalid }
+
+    const existing = await prismaAuth.athlete.findUnique({
+      where: { userId: user.id },
+      select: { id: true },
+    })
+    if (existing) return { ok: false, error: 'You already have an athlete profile.' }
+
+    const dateOfBirth = input.dateOfBirth?.trim() ? new Date(input.dateOfBirth.trim()) : null
+    const ageTier = resolveAgeTier(dateOfBirth)
+    await withOrgContext(user.id, org.id, async (tx) => {
+      const created = await tx.athlete.create({
+        data: {
+          userId: user.id,
+          name: input.name.trim(),
+          sport: input.sport.trim(),
+          school: input.school.trim(),
+          bio: input.bio?.trim() || null,
+          dateOfBirth,
+        },
+        select: { id: true },
+      })
+      await tx.auditLog.create({
+        data: {
+          action: 'ATHLETE_PROFILE_CREATED',
+          entityType: 'Athlete',
+          entityId: created.id,
+          actorId: user.id,
+          organizationId: org.id,
+          details: JSON.stringify({ athleteId: created.id, ageTier }),
+        },
+      })
+    })
+
+    revalidatePath('/app/studio')
+    return { ok: true }
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : 'Unexpected error.' }
+  }
+}
+
 export async function startAgentGeneration(input: StartInput): Promise<AgentActionState> {
   try {
     const { user, org } = await requireAuthorizedUser()
@@ -161,6 +216,8 @@ export async function startAgentGeneration(input: StartInput): Promise<AgentActi
       return { ok: false, error: 'Your role cannot create agent content.' }
     }
     await requireStudioEntitlement(org.id)
+    const briefInvalid = validateCampaignBriefInput(input.brief)
+    if (briefInvalid) return { ok: false, error: briefInvalid }
 
     const athlete = await prismaAuth.athlete.findUnique({
       where: { id: input.athleteId },

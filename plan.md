@@ -554,3 +554,30 @@ Three production deployments carrying a failure-path diagnostic (`llm.py` embeds
 ### Remaining
 
 - No caller exists in the web app for `startAgentGeneration` / athlete creation, so Studio still cannot start a generation (product gap, separate from engine ops).
+
+## 2026-12-15 — Studio dispatch: Phase 7 product gaps closed (PRD-first)
+
+### Context
+
+- The engine (`blueprint-agent-engine.vercel.app`) is operational end to end; the documented remaining blocker is product-side only: no caller for `startAgentGeneration`, no `studio` module on DEMO, no app code creating an `Athlete` row (2026-12-14 "Remaining", GO-LIVE Phase 7). PRD written first: `docs/prd/studio-dispatch.md`.
+
+### Changes (web only; engine untouched)
+
+- `web/src/lib/billing/plans.ts`: `PLANS.DEMO.modules` now includes `studio` (new entitlement rows pick it up; stored module lists still win in `getEntitlementSnapshot`, so existing organizations are unaffected).
+- `web/src/lib/agent/studio-access.ts` (new): shared `hasStudioModule` (moved out of `actions.ts`).
+- `web/src/lib/agent/validation.ts` (new): pure validators `validateAthleteProfileInput` / `validateCampaignBriefInput`, `POLICY_SNAPSHOT_ID` (`ncaa-nil-v1-2026`), `STUDIO_PLATFORMS` (instagram/tiktok/x).
+- `web/src/lib/agent/actions.ts`: new `createAthleteProfile` server action (auth sequence → `manage_content` role → duplicate guard → `withOrgContext` write + `ATHLETE_PROFILE_CREATED` audit in the same transaction); `startAgentGeneration` now validates the brief server-side before creating the execution row.
+- `web/src/lib/agent/queries.ts`: `listOrganizationAthletes` (athletes whose user holds a Membership in the org, read through `prismaAuth`).
+- `web/src/components/agent/AthleteProfileForm.tsx` and `StartGenerationForm.tsx` (new client forms; date of birth never crosses to the client).
+- `web/src/app/app/studio/page.tsx`: plan-module notice → athlete-profile step → start-generation form → approval queue (all state derived server-side).
+- Docs: CHANGELOG Added entry, `web/README.md` studio bullet, `docs/GO-LIVE.md` Phase 7 blockers marked unblocked (dated), this file.
+
+### Validation (2026-12-15)
+
+- `web`: typecheck 0 errors; lint 0 errors; vitest 208 passed / 8 skipped / 0 failed (was 178 passed / 8 skipped; the delta includes the new actions/validation/plans tests plus the user's in-tree Stripe webhook WIP tests); `next build` exit 0 with `/app/studio` collected.
+- `agent-engine`: pytest 111 passed / 3 skipped (documented baseline, unchanged).
+
+### Deploy + smoke (next)
+
+- Commit scope deliberately excludes the user's Stripe webhook WIP (`web/.env.example`, `web/src/lib/billing/webhook.ts`, `web/vitest.config.ts`, `web/src/app/api/stripe/webhook/__tests__/`).
+- `git push nil-origin main` auto-deploys both Vercel projects; then the Phase 7 browser smoke: `/signup` → `/onboarding` → `/app/studio` → create athlete profile → request captions → `PENDING_APPROVAL` card → approve → `PUBLISHED` (stub `publishedPostUrl` while `AGENT_PUBLISH_ENDPOINT` stays unset).
