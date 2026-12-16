@@ -69,3 +69,55 @@ describe('mintAgentJwt', () => {
     }
   })
 })
+
+describe('mintAgentJwt inline PEM normalization', () => {
+  function expectInlineKeyVerifies(key: string) {
+    vi.stubEnv('AGENT_INTERNAL_JWT_KEY', key)
+    try {
+      const [header, payload, signature] = mintAgentJwt({ organizationId: 'org-mangled' }).split('.')
+      const verifier = createVerify('RSA-SHA256')
+      verifier.update(`${header}.${payload}`)
+      expect(verifier.verify(publicKey, Buffer.from(signature, 'base64url'))).toBe(true)
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  }
+
+  it('signs when the inline key carries literal \\n escapes', () => {
+    expectInlineKeyVerifies(privateKey.replace(/\n/g, '\\n'))
+  })
+
+  it('signs when the inline key has all newlines stripped', () => {
+    expectInlineKeyVerifies(privateKey.replace(/\n/g, ''))
+  })
+
+  it('signs when the inline key joins lines with spaces', () => {
+    expectInlineKeyVerifies(privateKey.replace(/\n/g, ' '))
+  })
+
+  it('signs when the inline key uses CRLF line endings', () => {
+    expectInlineKeyVerifies(privateKey.replace(/\n/g, '\r\n'))
+  })
+
+  it('normalizes a mangled privateKeyPem override', () => {
+    const [header, payload, signature] = mintAgentJwt({
+      organizationId: 'org-override',
+      privateKeyPem: privateKey.replace(/\n/g, '\\n'),
+      keyId: 'internal-web',
+    }).split('.')
+    const verifier = createVerify('RSA-SHA256')
+    verifier.update(`${header}.${payload}`)
+    expect(verifier.verify(publicKey, Buffer.from(signature, 'base64url'))).toBe(true)
+  })
+
+  it('throws a descriptive error when the key value is not PEM material', () => {
+    vi.stubEnv('AGENT_INTERNAL_JWT_KEY', 'not-a-pem')
+    try {
+      expect(() => mintAgentJwt({ organizationId: 'org-bad' })).toThrow(
+        /private key PEM could not be parsed/,
+      )
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+})

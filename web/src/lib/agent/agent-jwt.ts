@@ -23,10 +23,21 @@ function toBase64Url(value: string): string {
   return Buffer.from(value, 'utf8').toString('base64url')
 }
 
+function normalizePem(value: string): string {
+  const unescaped = value.replace(/\\r/g, '').replace(/\\n/g, '\n').trim()
+  const match = unescaped.match(
+    /-----BEGIN ([A-Z0-9 ]+)-----([A-Za-z0-9+/=\s]+)-----END ([A-Z0-9 ]+)-----/,
+  )
+  if (!match || match[1] !== match[3]) return unescaped
+  const body = match[2].replace(/\s+/g, '')
+  const lines = body.match(/.{1,64}/g) ?? []
+  return `-----BEGIN ${match[1]}-----\n${lines.join('\n')}\n-----END ${match[3]}-----\n`
+}
+
 function resolvePrivateKey(override?: string): string {
-  if (override) return override
+  if (override) return normalizePem(override)
   const inlineKey = process.env.AGENT_INTERNAL_JWT_KEY?.trim()
-  if (inlineKey) return inlineKey
+  if (inlineKey) return normalizePem(inlineKey)
   const keyPath = process.env.AGENT_INTERNAL_JWT_KEY_PATH
   if (!keyPath) {
     throw new Error(
@@ -63,6 +74,14 @@ export function mintAgentJwt(input: MintAgentJwtInput): string {
   const encodedClaims = toBase64Url(JSON.stringify(claims))
   const signer = createSign('RSA-SHA256')
   signer.update(`${encodedHeader}.${encodedClaims}`)
-  const signature = signer.sign(privateKey).toString('base64url')
-  return `${encodedHeader}.${encodedClaims}.${signature}`
+  let signature: Buffer
+  try {
+    signature = signer.sign(privateKey)
+  } catch (error) {
+    const detail = error instanceof Error ? error.message.split('\n')[0] : String(error)
+    throw new Error(
+      `Agent JWT signing failed: the configured private key PEM could not be parsed (${detail}). Re-enter AGENT_INTERNAL_JWT_KEY with the full PEM, including its BEGIN and END lines.`,
+    )
+  }
+  return `${encodedHeader}.${encodedClaims}.${signature.toString('base64url')}`
 }
