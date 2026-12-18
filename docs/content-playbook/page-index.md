@@ -51,7 +51,7 @@ Supporting marketing pages that already exist and are `implemented`:
 | `/app/studio/assets` | Asset library |
 | `/app/studio/templates` | Saved templates |
 | `/app/studio/history` | Generation history |
-| `/app/media-kit` | Media kit |
+| `/app/media-kit` | Media kit (implemented: paid-subscriber gate + AI bio generator + brand asset panel) |
 | `/app/media-kit/edit` | Media kit editor |
 | `/app/media-kit/share` | Share settings |
 | `/app/opportunities` | Opportunities inbox |

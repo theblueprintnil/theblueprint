@@ -153,7 +153,7 @@ async function main() {
           seatsLimit: 3,
           aiCreditsMonthly: 100,
           aiCreditsUsed: 5,
-          modules: { studio: true, content: true, media: true },
+          modules: ['opportunities', 'media-kit', 'studio', 'deals'],
         },
       },
       invitations: {
@@ -276,6 +276,81 @@ async function main() {
       actorId: athleteUser.id,
       organizationId: demoOrg.id,
       details: 'Created demo tenant Carter Athletics (ATHLETE_STUDIO)',
+    },
+  })
+
+  // Media-kit test states: a free DEMO user (denied: not a paid subscriber)
+  // and a paid STARTER user without an athlete profile (denied: profile
+  // required). Sign in with the matching Clerk test account to exercise each
+  // /app/media-kit branch.
+  const demoTrialUser = await prisma.user.create({
+    data: {
+      email: 'demo.trial@state.edu',
+      name: 'Demo Trial',
+      role: 'ATHLETE',
+      passwordHash: 'clerk-managed',
+    },
+  })
+
+  await prisma.organization.create({
+    data: {
+      name: 'Demo Trial Workspace',
+      slug: 'demo-trial-media-kit',
+      workspaceType: 'ATHLETE_STUDIO',
+      createdById: demoTrialUser.id,
+      demoExpiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+      memberships: {
+        create: { userId: demoTrialUser.id, role: 'OWNER' },
+      },
+      entitlement: {
+        create: {
+          plan: 'DEMO',
+          seatsLimit: 1,
+          aiCreditsMonthly: 25,
+          aiCreditsUsed: 0,
+          modules: ['opportunities', 'media-kit', 'studio'],
+        },
+      },
+    },
+  })
+
+  const paidNoProfileUser = await prisma.user.create({
+    data: {
+      email: 'paid.noprofile@state.edu',
+      name: 'Paid No Profile',
+      role: 'ATHLETE',
+      passwordHash: 'clerk-managed',
+    },
+  })
+
+  await prisma.organization.create({
+    data: {
+      name: 'Paid No Profile Workspace',
+      slug: 'paid-noprofile-media-kit',
+      workspaceType: 'ATHLETE_STUDIO',
+      createdById: paidNoProfileUser.id,
+      memberships: {
+        create: { userId: paidNoProfileUser.id, role: 'OWNER' },
+      },
+      subscription: {
+        create: {
+          stripeCustomerId: 'cus_paid_noprofile',
+          stripeSubscriptionId: 'sub_paid_noprofile',
+          stripePriceId: 'price_starter',
+          status: 'ACTIVE',
+          currentPeriodStart: new Date(),
+          currentPeriodEnd: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
+        },
+      },
+      entitlement: {
+        create: {
+          plan: 'STARTER',
+          seatsLimit: 1,
+          aiCreditsMonthly: 250,
+          aiCreditsUsed: 0,
+          modules: ['opportunities', 'media-kit', 'studio', 'deals'],
+        },
+      },
     },
   })
 
