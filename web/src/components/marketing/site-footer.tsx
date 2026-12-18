@@ -24,6 +24,7 @@ const FOOTER_COLS: { title: string; links: { href: string; label: string }[] }[]
     links: [
       { href: '/signup', label: 'Start a Trial' },
       { href: '/login', label: 'Sign in' },
+      { href: '/media-kit', label: 'Media Kit' },
       { href: '/', label: 'Overview' },
     ],
   },

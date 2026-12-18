@@ -9,6 +9,7 @@ const NAV_LINKS = [
   { href: '/athletes', label: 'Athletes' },
   { href: '/brands', label: 'For Brands' },
   { href: '/nil-compliance', label: 'NIL Compliance' },
+  { href: '/media-kit', label: 'Media Kit' },
 ]
 
 export function SiteHeader() {

@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" width="96" height="96" role="img" aria-label="The Blueprint app mark">
+  <title>The Blueprint app mark</title>
+  <defs>
+    <linearGradient id="bp-mark" x1="0" y1="0" x2="0.866" y2="0.5">
+      <stop offset="0" stop-color="#0057c0"/>
+      <stop offset="0.45" stop-color="#007fff"/>
+      <stop offset="1" stop-color="#00b8e4"/>
+    </linearGradient>
+  </defs>
+  <rect width="96" height="96" rx="24" fill="url(#bp-mark)"/>
+  <g transform="translate(24 24) scale(2)" fill="#ffffff">
+    <path d="M6 2h7.2a4.8 4.8 0 1 1 0 9.6H9.6v4.4H6.6V2h-.6zm3 3v3.6h3a1.8 1.8 0 1 0 0-3.6H9z"/>
+    <rect x="3.4" y="18.2" width="17.2" height="3.4" rx="1.1"/>
+  </g>
+  <rect x="30" y="84.4" width="36" height="2" rx="1" fill="#00ffff"/>
+</svg>

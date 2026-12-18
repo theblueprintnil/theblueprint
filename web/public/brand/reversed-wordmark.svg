@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 120" width="480" height="120" role="img" aria-label="The Blueprint reversed wordmark">
+  <title>The Blueprint — NIL Operating System (reversed wordmark)</title>
+  <defs>
+    <linearGradient id="bp-reversed" x1="0" y1="0" x2="0.866" y2="0.5">
+      <stop offset="0" stop-color="#0057c0"/>
+      <stop offset="0.45" stop-color="#007fff"/>
+      <stop offset="1" stop-color="#00b8e4"/>
+    </linearGradient>
+  </defs>
+  <rect x="12" y="12" width="96" height="96" rx="24" fill="url(#bp-reversed)"/>
+  <g transform="translate(36 36) scale(2)" fill="#ffffff">
+    <path d="M6 2h7.2a4.8 4.8 0 1 1 0 9.6H9.6v4.4H6.6V2h-.6zm3 3v3.6h3a1.8 1.8 0 1 0 0-3.6H9z"/>
+    <rect x="3.4" y="18.2" width="17.2" height="3.4" rx="1.1"/>
+  </g>
+  <rect x="42" y="96.4" width="36" height="2" rx="1" fill="#00ffff"/>
+  <text x="124" y="62" font-family="Manrope, 'Segoe UI', Arial, sans-serif" font-size="46" font-weight="800" letter-spacing="-0.9" fill="#ffffff">The Blueprint</text>
+  <text x="125" y="88" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="12.5" font-weight="600" letter-spacing="3.5" fill="#00ffff">NIL OPERATING SYSTEM</text>
+</svg>
