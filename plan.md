@@ -572,6 +572,11 @@ Three production deployments carrying a failure-path diagnostic (`llm.py` embeds
 - `web/src/app/app/studio/page.tsx`: plan-module notice → athlete-profile step → start-generation form → approval queue (all state derived server-side).
 - Docs: CHANGELOG Added entry, `web/README.md` studio bullet, `docs/GO-LIVE.md` Phase 7 blockers marked unblocked (dated), this file.
 
+### Validation (2026-12-17)
+
+- JWT signing guard: replaced `web/.env` placeholder `AGENT_INTERNAL_JWT_KEY` with `AGENT_INTERNAL_JWT_KEY_PATH` pointing to `agent-engine/keys/internal-web.private.pem`; added `validatedPem()` in `web/src/lib/agent/agent-jwt.ts` that detects truncated/placeholder keys before OpenSSL parses them; 3 new regression tests cover the broken shapes; full test suite 230 passed / 8 skipped, typecheck 0, lint 0; dev server + engine-local preflight (`npm run preflight -- --probe`) passes end-to-end (gateway accepts internal agent JWT, 200 /health).
+- Root `.env.local` `AGENT_INTERNAL_JWT_KEY` repaired to the live engine key (SHA256-equal to `agent-engine/keys/internal-web.private.pem`), and both env files are now consistent with the rotated key pair.
+
 ### Validation (2026-12-15)
 
 - `web`: typecheck 0 errors; lint 0 errors; vitest 208 passed / 8 skipped / 0 failed (was 178 passed / 8 skipped; the delta includes the new actions/validation/plans tests plus the user's in-tree Stripe webhook WIP tests); `next build` exit 0 with `/app/studio` collected.

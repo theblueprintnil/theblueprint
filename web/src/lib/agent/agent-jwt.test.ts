@@ -120,4 +120,38 @@ describe('mintAgentJwt inline PEM normalization', () => {
       vi.unstubAllEnvs()
     }
   })
+
+  it('throws a descriptive error when the inline key is only a BEGIN line', () => {
+    vi.stubEnv('AGENT_INTERNAL_JWT_KEY', '-----BEGIN RSA PRIVATE KEY-----')
+    try {
+      expect(() => mintAgentJwt({ organizationId: 'org-truncated' })).toThrow(
+        /private key PEM could not be parsed \(it has a BEGIN line without an END line/,
+      )
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
+  it('throws a descriptive error when the inline key is a placeholder block', () => {
+    vi.stubEnv(
+      'AGENT_INTERNAL_JWT_KEY',
+      '-----BEGIN RSA PRIVATE KEY-----\nMIIEpAIBAABCG...(your 2048-bit private key)...\n-----END RSA PRIVATE KEY-----',
+    )
+    try {
+      expect(() => mintAgentJwt({ organizationId: 'org-placeholder' })).toThrow(
+        /private key PEM could not be parsed \(the data between its BEGIN and END lines is not base64/,
+      )
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
+  it('throws a descriptive error when a privateKeyPem override is only a BEGIN line', () => {
+    expect(() =>
+      mintAgentJwt({
+        organizationId: 'org-override-truncated',
+        privateKeyPem: '-----BEGIN PRIVATE KEY-----',
+      }),
+    ).toThrow(/BEGIN line without an END line/)
+  })
 })

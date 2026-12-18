@@ -165,94 +165,92 @@ export async function processStripeEvent(event: {
   let organizationId: string | null = null
   let action = 'ignored'
 
-  try {
-    switch (event.type) {
-      case 'customer.subscription.created':
-      case 'customer.subscription.updated': {
-        const subscription = event.data.object as StripeSubscriptionLike
-        organizationId = await resolveOrganizationIdFromCustomer({
-          id: subscription.customer,
-        })
-        if (!organizationId) {
-          organizationId = await resolveOrganizationIdFromSubscription(subscription.id)
-        }
-        if (organizationId) {
-          const plan = planFromSubscription(subscription)
-          await upsertSubscription(organizationId, subscription, plan)
-          action = 'subscription_synced'
-        } else {
-          action = 'subscription_no_org'
-        }
-        break
-      }
-      case 'customer.subscription.deleted': {
-        const subscription = event.data.object as StripeSubscriptionLike
+  switch (event.type) {
+    case 'customer.subscription.created':
+    case 'customer.subscription.updated': {
+      const subscription = event.data.object as StripeSubscriptionLike
+      organizationId = await resolveOrganizationIdFromCustomer({
+        id: subscription.customer,
+      })
+      if (!organizationId) {
         organizationId = await resolveOrganizationIdFromSubscription(subscription.id)
+      }
+      if (organizationId) {
+        const plan = planFromSubscription(subscription)
+        await upsertSubscription(organizationId, subscription, plan)
+        action = 'subscription_synced'
+      } else {
+        action = 'subscription_no_org'
+      }
+      break
+    }
+    case 'customer.subscription.deleted': {
+      const subscription = event.data.object as StripeSubscriptionLike
+      organizationId = await resolveOrganizationIdFromSubscription(subscription.id)
+      if (organizationId) {
+        await prismaAuth.subscription.update({
+          where: { organizationId },
+          data: { status: 'CANCELED', cancelAtPeriodEnd: false },
+        })
+        await applyEntitlementFromSubscription(organizationId, {
+          plan: 'DEMO',
+          status: 'CANCELED',
+          seatsLimit: getPlanConfig('DEMO').seatsLimit,
+          aiCreditsMonthly: getPlanConfig('DEMO').aiCreditsMonthly,
+          modules: getPlanConfig('DEMO').modules,
+        })
+        action = 'subscription_canceled'
+      } else {
+        action = 'subscription_delete_no_org'
+      }
+      break
+    }
+    case 'invoice.payment_failed': {
+      const invoice = event.data.object as { subscription?: string | null }
+      if (invoice.subscription) {
+        organizationId = await resolveOrganizationIdFromSubscription(invoice.subscription)
         if (organizationId) {
           await prismaAuth.subscription.update({
             where: { organizationId },
-            data: { status: 'CANCELED', cancelAtPeriodEnd: false },
+            data: { status: 'PAST_DUE' },
           })
-          await applyEntitlementFromSubscription(organizationId, {
-            plan: 'DEMO',
-            status: 'CANCELED',
-            seatsLimit: getPlanConfig('DEMO').seatsLimit,
-            aiCreditsMonthly: getPlanConfig('DEMO').aiCreditsMonthly,
-            modules: getPlanConfig('DEMO').modules,
-          })
-          action = 'subscription_canceled'
-        } else {
-          action = 'subscription_delete_no_org'
-        }
-        break
-      }
-      case 'invoice.payment_failed': {
-        const invoice = event.data.object as { subscription?: string | null }
-        if (invoice.subscription) {
-          organizationId = await resolveOrganizationIdFromSubscription(invoice.subscription)
-          if (organizationId) {
-            await prismaAuth.subscription.update({
-              where: { organizationId },
-              data: { status: 'PAST_DUE' },
-            })
-            await prismaAuth.auditLog.create({
-              data: {
-                action: 'BILLING_PAYMENT_FAILED',
-                entityType: 'Organization',
-                entityId: organizationId,
-                organizationId,
-                details: 'Stripe invoice payment failed.',
-              },
-            })
-            action = 'payment_failed'
-          }
-        }
-        break
-      }
-      case 'customer.subscription.trial_will_end': {
-        const subscription = event.data.object as StripeSubscriptionLike
-        organizationId = await resolveOrganizationIdFromSubscription(subscription.id)
-        if (organizationId) {
           await prismaAuth.auditLog.create({
             data: {
-              action: 'BILLING_TRIAL_ENDING',
+              action: 'BILLING_PAYMENT_FAILED',
               entityType: 'Organization',
               entityId: organizationId,
               organizationId,
-              details: 'Stripe trial will end soon.',
+              details: 'Stripe invoice payment failed.',
             },
           })
-          action = 'trial_ending'
+          action = 'payment_failed'
         }
-        break
       }
-      default:
-        action = 'unhandled'
-        break
+      break
     }
-  } finally {
-    await recordWebhookEvent(event.id, event.type, event.data.object)
+    case 'customer.subscription.trial_will_end': {
+      const subscription = event.data.object as StripeSubscriptionLike
+      organizationId = await resolveOrganizationIdFromSubscription(subscription.id)
+      if (organizationId) {
+        await prismaAuth.auditLog.create({
+          data: {
+            action: 'BILLING_TRIAL_ENDING',
+            entityType: 'Organization',
+            entityId: organizationId,
+            organizationId,
+            details: 'Stripe trial will end soon.',
+          },
+        })
+        action = 'trial_ending'
+      }
+      break
+    }
+    default:
+      action = 'unhandled'
+      break
   }
+
+  await recordWebhookEvent(event.id, event.type, event.data.object)
 
   return { received: true, action, organizationId }
 }

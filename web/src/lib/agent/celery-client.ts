@@ -40,6 +40,14 @@ interface RpcPayload {
 
 const AGENT_SERVICE_URL = process.env.AGENT_SERVICE_URL
 
+function dispatchTimeoutMs(): number {
+  const value = process.env.AGENT_DISPATCH_TIMEOUT_MS?.trim()
+  if (!value) return 30_000
+  const parsed = Number.parseInt(value, 10)
+  if (!Number.isFinite(parsed) || parsed <= 0) return 30_000
+  return parsed
+}
+
 function gatewayBase(): string {
   if (!AGENT_SERVICE_URL) {
     throw new Error('AGENT_SERVICE_URL is not configured. See web/.env.example.')
@@ -56,7 +64,7 @@ async function postRpc(
   method: RpcEnvelope['method'],
   params: Record<string, unknown>,
   organizationId: string,
-  timeoutMs = 10_000,
+  timeoutMs = dispatchTimeoutMs(),
 ): Promise<{ taskId?: string } & Record<string, unknown>> {
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), timeoutMs)
@@ -83,6 +91,13 @@ async function postRpc(
       throw new Error('Agent gateway returned no result.')
     }
     return payload.result
+  } catch (error) {
+    if (error instanceof Error && error.name === 'AbortError') {
+      throw new Error(
+        `Agent gateway request timed out after ${timeoutMs} ms (${timeoutMs / 1000} s). Increase AGENT_DISPATCH_TIMEOUT_MS or verify the engine is reachable at ${gatewayBase()}.`,
+      )
+    }
+    throw error
   } finally {
     clearTimeout(timer)
   }

@@ -34,10 +34,27 @@ function normalizePem(value: string): string {
   return `-----BEGIN ${match[1]}-----\n${lines.join('\n')}\n-----END ${match[3]}-----\n`
 }
 
+function validatedPem(pem: string): string {
+  if (!/-----BEGIN [A-Z0-9 ]+-----/.test(pem)) return pem
+  const block = /-----BEGIN [A-Z0-9 ]+-----([\s\S]*?)-----END [A-Z0-9 ]+-----/.exec(pem)
+  if (!block) {
+    throw new Error(
+      'Agent JWT signing failed: the configured private key PEM could not be parsed (it has a BEGIN line without an END line; the value is truncated or a placeholder). Re-enter AGENT_INTERNAL_JWT_KEY with the full PEM, including its BEGIN and END lines.',
+    )
+  }
+  const body = block[1] ?? ''
+  if (body.trim() === '' || /[^A-Za-z0-9+/=\s]/.test(body)) {
+    throw new Error(
+      'Agent JWT signing failed: the configured private key PEM could not be parsed (the data between its BEGIN and END lines is not base64; the value looks like a placeholder). Re-enter AGENT_INTERNAL_JWT_KEY with the full PEM, including its BEGIN and END lines.',
+    )
+  }
+  return pem
+}
+
 function resolvePrivateKey(override?: string): string {
-  if (override) return normalizePem(override)
+  if (override) return validatedPem(normalizePem(override))
   const inlineKey = process.env.AGENT_INTERNAL_JWT_KEY?.trim()
-  if (inlineKey) return normalizePem(inlineKey)
+  if (inlineKey) return validatedPem(normalizePem(inlineKey))
   const keyPath = process.env.AGENT_INTERNAL_JWT_KEY_PATH
   if (!keyPath) {
     throw new Error(
@@ -47,9 +64,9 @@ function resolvePrivateKey(override?: string): string {
   if (cachedKey === null) {
     const loaded = readFileSync(keyPath, 'utf8')
     cachedKey = loaded
-    return loaded
+    return validatedPem(loaded)
   }
-  return cachedKey
+  return validatedPem(cachedKey)
 }
 
 export function mintAgentJwt(input: MintAgentJwtInput): string {

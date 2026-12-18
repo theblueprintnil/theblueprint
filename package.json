@@ -14,5 +14,8 @@
   "license": "ISC",
   "devDependencies": {
     "supabase": "^2.118.0"
+  },
+  "dependencies": {
+    "ai": "^7.1.8"
   }
 }
