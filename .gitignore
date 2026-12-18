@@ -65,3 +65,9 @@ DEPLOYMENT-PREVIEW.md
 .env
 .env.local
 .env.*.local
+
+# Cline local scratch/diagnostics (never commit - may hold tokens)
+.cline/scratch-*
+.cline/*.png
+modify_env.bat
+web/src/app/ai-demo/
