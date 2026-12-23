@@ -1,7 +1,7 @@
 # Active Context
 
 ## Current Focus
-Phase 1 Guardian authority is complete and validated (all gates green). Next up: Module 6 Performance Tracking (`/app/brands/analytics` route missing) and Phase 2 athlete studio slices.
+2026-12-23 status review: brand workspace (Modules 1-5), guardian authority, and the route consolidation are committed as `a651a07`, `3580e3e`, `224065b` and pushed to `new-origin`; the `nil-origin` push (Vercel deploy source) is held until migrations are applied. Working a six-step plan interactively: (1) commit + push [done], (2) Module 6 Performance Tracking [done 2026-12-23: `/app/brands/analytics`, `web/src/lib/performance/*`, `GET /api/cron/metrics-sync`, 41 tests, ADR-0013], (3) guardian gate enforcement or explicit minors-out-of-scope decision, (4) apply migrations + Prisma schema to the target DB then push `nil-origin`, (5) docs refresh (LAYER-STATUS, CHANGELOG dates, GO-LIVE checkboxes, PRD index), (6) page-map Release 1 items.
 
 ## Completed (Phase 0)
 - ✅ DATABASE_URL_APP + APP_DB_PASSWORD added to web/.env.local
@@ -74,7 +74,7 @@ Phase 1 Guardian authority is complete and validated (all gates green). Next up:
 - ✅ Gates: typecheck clean, lint 0 errors, `next build` exit 0 (guardian routes in manifest), Playwright 5/5
 
 ## Next Steps
-- Module 6: Performance Tracking (PRD drafted at docs/prd/performance-tracking.md; deliverable_metrics, URL submission + sync job, RBAC-gated spend dashboard, `/app/brands/analytics` route — brand card already links to it)
+- Module 6 is built (2026-12-23). Next: step 3, either wire `requiresGuardianApproval` into the studio approve path or record minors-out-of-scope in GO-LIVE. Step 4 must apply migrations `20261221000000`-`20261221000005` and `20261222000000`, run `prisma db push` + `db:rls`, and first add the missing Module 2-5 grants/policies to `web/prisma/rls.sql` (see Known Issues in progress.md) before pushing `nil-origin`
 - Module 5 follow-up: server-action-level tests under web/src/lib/actions/__tests__/ (authz matrix, self-approval rejection, one payout per milestone, release + compensation)
 - Cleanup: confirm Supabase migrations 0000–0004 applied; keep dev server stopped before any `npx prisma generate`
 - Note: Realtime RLS needs a Supabase auth JWT; app auth is Clerk, so postgres_changes may be filtered until a Supabase JWT bridge exists (UI falls back to router.refresh after sends)

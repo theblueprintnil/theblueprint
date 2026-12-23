@@ -6,6 +6,7 @@ import { PageHeader } from '@/components/dashboard/dashboard-ui'
 import { prismaRoleToBrandRole } from '@/lib/authz'
 import { withOrgContext } from '@/lib/db'
 import { getMembershipRole } from '@/lib/organizations'
+import { can } from '@/lib/permissions'
 import { getSessionUser } from '@/lib/session'
 
 import {
@@ -17,6 +18,7 @@ import {
   type DealWorkspaceMessage,
   type DealWorkspaceMilestone,
   type DealWorkspaceRule,
+  type DealWorkspaceSubmission,
 } from './deal-workspace'
 
 type DealWorkspacePageProps = {
@@ -61,6 +63,15 @@ type ApprovalRow = {
 type RuleRow = { id: string; code: string; label: string; requiresDisclosure: boolean }
 type AuditRow = { id: string; action: string; details: string | null; createdAt: Date }
 
+type SubmissionRow = {
+  id: string
+  milestoneId: string
+  platform: string
+  postUrl: string
+  syncStatus: string
+  views: number
+}
+
 type WorkspaceQuery = {
   deal: { findUnique: (args: { where: { id: string } }) => Promise<DealRow | null> }
   dealMessage: { findMany: (args: Record<string, unknown>) => Promise<MessageRow[]> }
@@ -69,6 +80,18 @@ type WorkspaceQuery = {
   dealApproval: { findMany: (args: Record<string, unknown>) => Promise<ApprovalRow[]> }
   complianceRule: { findMany: (args: Record<string, unknown>) => Promise<RuleRow[]> }
   auditLog: { findMany: (args: Record<string, unknown>) => Promise<AuditRow[]> }
+  deliverableMetric: { findMany: (args: Record<string, unknown>) => Promise<SubmissionRow[]> }
+}
+
+function toSubmission(row: SubmissionRow | undefined): DealWorkspaceSubmission | null {
+  if (!row) return null
+  return {
+    id: row.id,
+    platform: row.platform,
+    postUrl: row.postUrl,
+    syncStatus: row.syncStatus,
+    views: row.views,
+  }
 }
 
 async function loadWorkspace(userId: string, orgId: string, dealId: string) {
@@ -93,7 +116,15 @@ async function loadWorkspace(userId: string, orgId: string, dealId: string) {
       }),
     ])
 
-    return { deal, messages, milestones, contracts, approvals, rules, audit }
+    const submissions = await db.deliverableMetric.findMany({
+      where: {
+        milestoneId: { in: milestones.map((milestone) => milestone.id) },
+        status: 'ACTIVE',
+      },
+      orderBy: { createdAt: 'desc' },
+    })
+
+    return { deal, messages, milestones, contracts, approvals, rules, audit, submissions }
   })
 }
 
@@ -106,6 +137,11 @@ export default async function BrandDealWorkspacePage({ params }: DealWorkspacePa
 
   const membershipRole = user && orgId ? await getMembershipRole(user.id, orgId) : null
   const role = prismaRoleToBrandRole(membershipRole ?? 'VIEWER')
+  const canSubmitDeliverables = membershipRole ? can(membershipRole, 'submit_deliverables') : false
+
+  const activeSubmission = new Map(
+    workspace.submissions.map((row) => [row.milestoneId, row] as const),
+  )
 
   const deal: DealWorkspaceDeal = {
     id: workspace.deal.id,
@@ -132,6 +168,7 @@ export default async function BrandDealWorkspacePage({ params }: DealWorkspacePa
     dueDate: milestone.dueDate ? milestone.dueDate.toISOString() : null,
     status: milestone.status,
     requiresApproval: milestone.requiresApproval,
+    submission: toSubmission(activeSubmission.get(milestone.id)),
   }))
 
   const contracts: DealWorkspaceContract[] = workspace.contracts.map((contract) => ({
@@ -184,6 +221,7 @@ export default async function BrandDealWorkspacePage({ params }: DealWorkspacePa
         rules={rules}
         audit={audit}
         role={role}
+        canSubmitDeliverables={canSubmitDeliverables}
       />
     </div>
   )

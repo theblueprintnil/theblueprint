@@ -30,6 +30,7 @@ const brandsNav = [
   { label: 'Deals', href: '/app/brands/deals' },
   { label: 'Compliance', href: '/app/brands/compliance' },
   { label: 'Payouts', href: '/app/brands/payouts' },
+  { label: 'Analytics', href: '/app/brands/analytics' },
   { label: 'Connect & billing', href: '/app/brands/billing' },
 ]
 

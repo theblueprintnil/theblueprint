@@ -29,7 +29,7 @@ Close the last MVP module: today a deal milestone can reach `APPROVED` and a pay
 - Server actions in `web/src/lib/performance/actions.ts` (full authorization sequence + audit events): `submitDeliverableUrl` (athlete owner, milestone must be in a delivered-approved state, one active submission per milestone) and `triggerMetricsSync` (brand admin).
 - Pure metric-sync module `web/src/lib/performance/sync.ts`: platform URL parsing/validation, metric normalization (views, likes, comments, shares, saves, reach), and a sync orchestrator with an injectable platform fetcher (stubbed adapters for Instagram/TikTok/YouTube return deterministic sample data until real platform APIs are wired; each adapter is behind one interface so a real client can drop in).
 - Background sync entry point: `web/src/app/api/cron/metrics-sync/route.ts` (verifies `CRON_SECRET` header, batch-selects stale submissions via the service-role client with an explicit audited org context, refreshes metrics, writes `DELIVERABLE_METRICS_SYNCED` audit events).
-- RBAC-gated analytics route `/dashboard/brand/analytics` (the `/brands` marketing card already links here): totals for spend (from `ledger_entries`/`payouts`), deliverables submitted/verified, blended cost-per-thousand-views, and per-campaign / per-athlete breakdown tables.
+- RBAC-gated analytics route `/app/brands/analytics` (the `/brands` marketing card already links here): totals for spend (from `ledger_entries`/`payouts`), deliverables submitted/verified, blended cost-per-thousand-views, and per-campaign / per-athlete breakdown tables.
 - Unit tests for URL validation, metric normalization, sync orchestration (including idempotent re-sync and failure handling), and the new server actions' authz matrix.
 
 ### Out of Scope
@@ -61,7 +61,7 @@ web/src/lib/performance/sync.ts                                platform adapter 
 web/src/lib/performance/actions.ts                             submitDeliverableUrl, triggerMetricsSync
 web/src/lib/performance/queries.ts                             analytics aggregates for the dashboard
 web/src/app/api/cron/metrics-sync/route.ts                     cron entry point (CRON_SECRET-gated)
-web/src/app/dashboard/brand/analytics/page.tsx                analytics dashboard
+web/src/app/app/brands/analytics/page.tsx                     analytics dashboard
 web/src/components/performance/DeliverableUrlForm.tsx          athlete/brand submission form
 web/src/lib/permissions.ts                                     + submit_deliverables, sync_metrics, view_analytics
 ```
@@ -81,40 +81,40 @@ web/src/lib/permissions.ts                                     + submit_delivera
 **Priority:** High
 **Description:** A milestone that has been delivered (deal status past contract signing, milestone not yet paid) accepts a public post URL from the athlete owner; the row is created in `deliverable_metrics` with `sync_status = 'PENDING'`.
 **Acceptance Criteria:**
-- [ ] Only the athlete owner of the deal (or a brand member with `submit_deliverables`) can submit; role/membership denial paths are tested.
-- [ ] URL is validated per platform (https only, host matches the chosen platform) by shared pure validators.
-- [ ] A milestone with an active submission rejects a second submission; a `REJECTED` submission can be replaced.
-- [ ] `DELIVERABLE_URL_SUBMITTED` audit event is written in the same transaction.
-- [ ] Milestones that are not in a delivered/approved state reject submission with an actionable error.
+- [x] Only the athlete owner of the deal (or a brand member with `submit_deliverables`) can submit; role/membership denial paths are tested.
+- [x] URL is validated per platform (https only, host matches the chosen platform) by shared pure validators.
+- [x] A milestone with an active submission rejects a second submission; a `REJECTED` submission can be replaced.
+- [x] `DELIVERABLE_URL_SUBMITTED` audit event is written in the same transaction.
+- [x] Milestones that are not in a delivered/approved state reject submission with an actionable error.
 
 ### Feature 2: Metric sync
 **Priority:** High
 **Description:** `syncDeliverableMetrics` fetches normalized metrics from the platform adapter for a pending or stale submission and persists them, recording `last_synced_at`, `sync_status`, and a previous-snapshot delta.
 **Acceptance Criteria:**
-- [ ] Synchronous re-run for the same submission overwrites metrics in place and never duplicates rows.
-- [ ] Adapter failure marks `sync_status = 'FAILED'` with an error message and leaves prior metrics intact.
-- [ ] A submission is considered stale after 24 hours; the cron route processes only stale/`PENDING` rows in bounded batches.
-- [ ] `DELIVERABLE_METRICS_SYNCED` audit event captures org id, submission id, platform, and outcome.
-- [ ] Unit tests cover happy path, stale batch selection, adapter error, and idempotent re-sync using injected fake fetchers.
+- [x] Synchronous re-run for the same submission overwrites metrics in place and never duplicates rows.
+- [x] Adapter failure marks `sync_status = 'FAILED'` with an error message and leaves prior metrics intact.
+- [x] A submission is considered stale after 24 hours; the cron route processes only stale/`PENDING` rows in bounded batches.
+- [x] `DELIVERABLE_METRICS_SYNCED` audit event captures org id, submission id, platform, and outcome.
+- [x] Unit tests cover happy path, stale batch selection, adapter error, and idempotent re-sync using injected fake fetchers.
 
 ### Feature 3: Cron entry point
 **Priority:** Medium
 **Description:** `GET /api/cron/metrics-sync` verifies `CRON_SECRET` (constant-time compare), runs the bounded sync batch via the service-role client with per-org audited writes, and returns counts.
 **Acceptance Criteria:**
-- [ ] Requests without a valid `CRON_SECRET` return 401 and do nothing.
-- [ ] Each org's writes happen inside an org-scoped transaction with an audit event.
-- [ ] Response reports `{ scanned, synced, failed }` for cron logs.
-- [ ] `vercel.json` cron schedule hits the route every 6 hours (documented in `docs/GO-LIVE.md`).
+- [x] Requests without a valid `CRON_SECRET` return 401 and do nothing.
+- [x] Each org's writes happen inside an org-scoped transaction with an audit event.
+- [x] Response reports `{ scanned, synced, failed }` for cron logs.
+- [x] `vercel.json` cron schedule hits the route daily at 06:00 UTC (Hobby limit; see implementation notes).
 
 ### Feature 4: Brand analytics dashboard
 **Priority:** Medium
 **Description:** `/dashboard/brand/analytics` shows spend (from Module 5 ledger/payouts), deliverables by status, blended cost per thousand views, and per-campaign / per-athlete rows linking to the deal workspace.
 **Acceptance Criteria:**
-- [ ] Page is gated by the `view_analytics` permission via the canonical role list; unauthorized roles see a notice, not data.
-- [ ] All aggregates read through the RLS-bound client inside `withOrgContext`.
-- [ ] Empty states render when the org has no deals or no synced metrics.
-- [ ] Cost-per-view uses net amounts (`amountCents - feeCents`) for consistency with Module 5 payouts.
-- [ ] Marketing `/brands` card "Performance tracking" link now resolves.
+- [x] Page is gated by the `view_analytics` permission via the canonical role list; unauthorized roles see a notice, not data.
+- [x] All aggregates read through the RLS-bound client inside `withOrgContext`.
+- [x] Empty states render when the org has no deals or no synced metrics.
+- [x] Cost-per-view uses net amounts (`amountCents - feeCents`) for consistency with Module 5 payouts.
+- [x] Marketing `/brands` card "Performance tracking" link now resolves.
 
 ---
 
@@ -179,5 +179,33 @@ No changes to existing tables. Optional additive column `deliverable_metric_id` 
 8. Docs (CHANGELOG, GO-LIVE cron setup, ADR for stubbed platform adapters) and gates, then commit.
 
 ---
+
+---
+
+## Implementation notes (2026-12-23)
+
+Shipped after the route namespace was consolidated, so a few items differ from the text
+above; the checkboxes reflect what was built:
+
+- The analytics route is `/app/brands/analytics` (`web/src/app/app/brands/analytics/`),
+  the path the `/brands` marketing card already targets.
+- Vercel Hobby invokes cron at most once per day, so `web/vercel.json` schedules
+  `GET /api/cron/metrics-sync` daily at 06:00 UTC instead of every 6 hours. On-demand sync
+  from the analytics page covers the gap; staleness is still the 24-hour threshold.
+- URL submission is limited to brand-organization members holding `submit_deliverables`
+  (owner, admin, campaign manager) on a milestone whose status is `approved`. The
+  cross-organization athlete-owner path is deferred until the athlete deal room exists.
+  A submission is created with `status = 'ACTIVE'` (no review step is in scope) and
+  `sync_status = 'PENDING'`.
+- Count columns are `Int` in Prisma rather than `bigint` to avoid BigInt serialization
+  across the React Server Component boundary; the SQL mirror keeps `bigint`.
+- Audit action names follow the sibling brand modules (`deliverable.url.submitted`,
+  `deliverable.metrics.synced`, `deliverable.metrics.failed`) instead of the upper-snake
+  names in section 5, and audit rows are written inside the same transaction as the write.
+- The partial unique index for the active submission is created by the Supabase migration
+  and by `web/prisma/rls.sql` for the Prisma runtime schema, because `prisma db push`
+  cannot express partial indexes.
+- Real platform adapters remain the follow-up decision recorded in
+  `docs/adr/0013-stubbed-platform-adapters.md`.
 
 *This PRD was generated for Module 6 (Performance Tracking) on 2026-12-21. Treat it as a living document — update it as the project evolves.*

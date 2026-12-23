@@ -372,3 +372,33 @@ CREATE POLICY approval_decision_insert ON "ApprovalDecision" FOR INSERT
   WITH CHECK (
     app_user_role_in("ApprovalDecision"."organizationId") IN ('OWNER', 'ADMIN')
   );
+
+GRANT SELECT, INSERT, UPDATE ON TABLE "DeliverableMetric" TO app_user;
+
+ALTER TABLE "DeliverableMetric" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "DeliverableMetric" FORCE ROW LEVEL SECURITY;
+
+CREATE UNIQUE INDEX IF NOT EXISTS "DeliverableMetric_active_milestone_idx"
+  ON "DeliverableMetric" ("milestoneId")
+  WHERE "status" = 'ACTIVE';
+
+DROP POLICY IF EXISTS deliverable_metric_select ON "DeliverableMetric";
+CREATE POLICY deliverable_metric_select ON "DeliverableMetric" FOR SELECT
+  USING (
+    app_user_role_in("DeliverableMetric"."organizationId") IN ('OWNER', 'ADMIN', 'FINANCE', 'CAMPAIGN_MANAGER')
+  );
+
+DROP POLICY IF EXISTS deliverable_metric_insert ON "DeliverableMetric";
+CREATE POLICY deliverable_metric_insert ON "DeliverableMetric" FOR INSERT
+  WITH CHECK (
+    app_user_role_in("DeliverableMetric"."organizationId") IN ('OWNER', 'ADMIN', 'CAMPAIGN_MANAGER')
+  );
+
+DROP POLICY IF EXISTS deliverable_metric_update ON "DeliverableMetric";
+CREATE POLICY deliverable_metric_update ON "DeliverableMetric" FOR UPDATE
+  USING (
+    app_user_role_in("DeliverableMetric"."organizationId") IN ('OWNER', 'ADMIN', 'FINANCE')
+  )
+  WITH CHECK (
+    app_user_role_in("DeliverableMetric"."organizationId") IN ('OWNER', 'ADMIN', 'FINANCE')
+  );

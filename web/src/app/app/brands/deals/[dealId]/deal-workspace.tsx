@@ -5,6 +5,7 @@ import type { FormEvent } from 'react'
 import { useRouter } from 'next/navigation'
 
 import { Card } from '@/components/dashboard/dashboard-ui'
+import { DeliverableUrlForm } from '@/components/performance/DeliverableUrlForm'
 import type { BrandRole } from '@/lib/authz'
 import { stageLabel } from '@/lib/deal-pipeline'
 import { allowedNextStages } from '@/lib/deal-state'
@@ -37,12 +38,21 @@ export type DealWorkspaceMessage = {
   createdAt: string
 }
 
+export type DealWorkspaceSubmission = {
+  id: string
+  platform: string
+  postUrl: string
+  syncStatus: string
+  views: number
+}
+
 export type DealWorkspaceMilestone = {
   id: string
   label: string
   dueDate: string | null
   status: string
   requiresApproval: boolean
+  submission: DealWorkspaceSubmission | null
 }
 
 export type DealWorkspaceContract = {
@@ -85,6 +95,7 @@ type DealWorkspaceProps = {
   rules: DealWorkspaceRule[]
   audit: DealWorkspaceAudit[]
   role: BrandRole
+  canSubmitDeliverables: boolean
 }
 
 const INPUT_CLASS =
@@ -99,6 +110,7 @@ export function DealWorkspace({
   rules,
   audit,
   role,
+  canSubmitDeliverables,
 }: DealWorkspaceProps) {
   const router = useRouter()
   const [messages, setMessages] = useState(initialMessages)
@@ -263,6 +275,28 @@ export function DealWorkspace({
                     <span className="ml-auto rounded-full bg-muted px-2.5 py-1 text-[11px] font-semibold text-muted-foreground">
                       {milestone.status.replace(/_/g, ' ')}
                     </span>
+                    {milestone.submission ? (
+                      <div className="flex w-full flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                        <a
+                          href={milestone.submission.postUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="font-semibold text-brand hover:underline"
+                        >
+                          {milestone.submission.platform.toLowerCase()} post
+                        </a>
+                        <span className="rounded-full bg-brand-tint px-2 py-0.5 text-[10px] font-semibold text-brand">
+                          {milestone.submission.syncStatus.toLowerCase()}
+                        </span>
+                        {milestone.submission.syncStatus === 'SYNCED' && (
+                          <span>{milestone.submission.views.toLocaleString('en-US')} views</span>
+                        )}
+                      </div>
+                    ) : canSubmitDeliverables && milestone.status === 'approved' ? (
+                      <div className="w-full">
+                        <DeliverableUrlForm milestoneId={milestone.id} />
+                      </div>
+                    ) : null}
                     {canWrite &&
                       milestone.requiresApproval &&
                       milestone.status !== 'approved' && (

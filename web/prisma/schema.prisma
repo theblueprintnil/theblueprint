@@ -145,6 +145,25 @@ enum ProjectStatus {
   ARCHIVED
 }
 
+enum DeliverablePlatform {
+  INSTAGRAM
+  TIKTOK
+  YOUTUBE
+  OTHER
+}
+
+enum DeliverableSubmissionStatus {
+  PENDING
+  ACTIVE
+  REJECTED
+}
+
+enum DeliverableSyncStatus {
+  PENDING
+  SYNCED
+  FAILED
+}
+
 model User {
   id                    String   @id @default(uuid())
   email                 String   @unique
@@ -173,6 +192,8 @@ model User {
   guardianLinks        GuardianLink[]
   approvalRequests     ApprovalRequest[]
   approvalDecisions    ApprovalDecision[]
+  deliverableSubmissions DeliverableMetric[] @relation("DeliverableSubmissions")
+
 }
 
 model Organization {
@@ -212,6 +233,8 @@ model Organization {
   guardianLinks       GuardianLink[]
   approvalRequests    ApprovalRequest[]
   approvalDecisions   ApprovalDecision[]
+  deliverableMetrics   DeliverableMetric[]
+
 }
 
 model Membership {
@@ -383,6 +406,7 @@ model DealMilestone {
   updatedAt        DateTime  @updatedAt
 
   payout           Payout?
+  deliverableMetrics DeliverableMetric[]
 
   @@index([dealId, sortOrder])
 }
@@ -781,4 +805,33 @@ model A2AAuditEntry {
   @@unique([organizationId, sequence])
   @@index([organizationId, createdAt])
   @@index([action])
+}
+
+model DeliverableMetric {
+  id              String                      @id @default(uuid())
+  organizationId  String
+  organization    Organization                @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  milestoneId     String
+  milestone       DealMilestone               @relation(fields: [milestoneId], references: [id], onDelete: Cascade)
+  submittedBy     String
+  submittedByUser User                        @relation("DeliverableSubmissions", fields: [submittedBy], references: [id], onDelete: Cascade)
+  platform        DeliverablePlatform
+  postUrl         String
+  status          DeliverableSubmissionStatus @default(ACTIVE)
+  syncStatus      DeliverableSyncStatus       @default(PENDING)
+  metrics         Json                        @default("{}")
+  views           Int                         @default(0)
+  likes           Int                         @default(0)
+  comments        Int                         @default(0)
+  shares          Int                         @default(0)
+  reach           Int                         @default(0)
+  previousMetrics Json?
+  lastSyncedAt    DateTime?
+  lastError       String?
+  createdAt       DateTime                    @default(now())
+  updatedAt       DateTime                    @updatedAt
+
+  @@index([organizationId])
+  @@index([milestoneId])
+  @@index([syncStatus, lastSyncedAt])
 }

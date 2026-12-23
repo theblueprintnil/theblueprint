@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { ROLE_ORDER, atLeast, can, roleLabel, type MembershipRole } from '../permissions'
+import { ROLE_ORDER, atLeast, can, roleLabel, rolesWith, type MembershipRole } from '../permissions'
 
 const ALL_ACTIONS = [
   'view',
@@ -53,5 +53,24 @@ describe('roleLabel()', () => {
   it('humanizes role codes', () => {
     expect(roleLabel('OWNER')).toBe('Owner')
     expect(roleLabel('VIEWER')).toBe('Viewer')
+  })
+})
+
+describe('rolesWith()', () => {
+  it('grants deliverable submission to owners, admins, and campaign managers only', () => {
+    expect(rolesWith('submit_deliverables')).toEqual(['OWNER', 'ADMIN', 'CAMPAIGN_MANAGER'])
+  })
+
+  it('grants metric sync to owners, admins, and finance and analytics to the spend-aware roles', () => {
+    expect(rolesWith('sync_metrics')).toEqual(['OWNER', 'ADMIN', 'FINANCE'])
+    expect(rolesWith('view_analytics')).toEqual(['OWNER', 'ADMIN', 'CAMPAIGN_MANAGER', 'FINANCE'])
+  })
+
+  it('keeps legal, members, and viewers away from every performance permission', () => {
+    for (const permission of ['submit_deliverables', 'sync_metrics', 'view_analytics'] as const) {
+      expect(rolesWith(permission)).not.toContain('LEGAL_COMPLIANCE')
+      expect(rolesWith(permission)).not.toContain('MEMBER')
+      expect(rolesWith(permission)).not.toContain('VIEWER')
+    }
   })
 })

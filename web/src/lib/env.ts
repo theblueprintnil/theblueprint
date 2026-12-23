@@ -132,6 +132,12 @@ export const ENV_SPECS: EnvVarSpec[] = [
     tier: 'reserved',
     description: 'Key id (kid) matching the pinned public PEM filename stem on the agent gateway.',
   },
+  {
+    name: 'CRON_SECRET',
+    tier: 'reserved',
+    description:
+      'Secret required by GET /api/cron/metrics-sync; Vercel Cron sends it as a Bearer token when the variable is set.',
+  },
 ]
 
 export function collectEnvIssues(env: Record<string, string | undefined> = process.env): {

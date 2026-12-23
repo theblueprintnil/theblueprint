@@ -9,19 +9,24 @@
 - Module 5: Centralized Billing (migration 20261221000004, Payout/LedgerEntry/org Connect fields, `lib/billing/{connect,payouts,webhook}.ts`, `request_payouts`/`approve_payouts` permissions + `admin` BrandRole, server actions + webhook route, `/dashboard/billing` + `/dashboard/brand/payouts`, 58 billing tests)
 - Phase 0 Route Namespace Consolidation: brand workspace moved to `/app/brands/*`, admin to `/platform-admin`, onboarding to `/onboarding/workspace-type`, athlete surfaces under `/app`; permanent redirects for all legacy `/dashboard/*` and `/admin/*` URLs; next.config.ts redirect table; proxy.ts protects `/platform-admin/:path*`; sidebar brand-workspace section; e2e redirect tests added. Gates: typecheck clean, lint clean (2 pre-existing warnings), vitest 277 passed / 8 skipped, `next build` exit 0, Playwright 5/5.
 - Phase 1 Guardian Authority: `ApprovalRequest` + append-only `ApprovalDecision` and restored `GuardianLink`/`GuardianConsent` Prisma models with inverse relations on Organization/Athlete/User; Supabase migration `20261222000000_guardian_authority.sql` (append-only grants/RLS — no UPDATE/DELETE on `approval_decisions`/`guardian_consents`); `web/prisma/rls.sql` grants appended. Library: `web/src/lib/guardian/tier.ts` (exact calendar-year `computeAgeTier`, fail-closed to `8-12`; `resolveAthleteTier`; `requiresGuardianApproval`/`requiresDualSign`/`blocksPublishExport`) and `web/src/lib/guardian/actions.ts` (create/revoke guardian link, grant consent, create approval request, `decideApproval` with immutable decision + tier snapshot, load* readers; all mutations run `requireRole` + `withOrgContext` + `auditLog.create`, mutations return `{ ok, ... } | { ok:false, error }`). UI: guardian portal pages `/app/guardian/{dashboard,athletes,athletes/[athleteId],approvals,consent,documents}` + `/app/guardian` redirect, `ApprovalDecisionButtons` client component wired to `decideApproval`, sidebar "Guardian portal" section. Tests: `web/src/lib/guardian/__tests__/tier.test.ts` + `actions.test.ts` (31). Gates: typecheck clean, lint 0 errors (2 pre-existing warnings), vitest 308 passed / 8 skipped, `next build` exit 0, Playwright 5/5.
+- Module 6: Performance Tracking (2026-12-23): migration `20261221000005` + Prisma `DeliverableMetric` + `rls.sql` grants/policies/partial unique index; permissions `submit_deliverables`/`sync_metrics`/`view_analytics` with `rolesWith()`; `web/src/lib/performance/{validation,sync,cron-auth,actions,queries,cron-job}.ts`; `GET /api/cron/metrics-sync` (`CRON_SECRET`, daily 06:00 UTC in `web/vercel.json`); `/app/brands/analytics` + `DeliverableUrlForm` in the deal workspace + sidebar entry; ADR-0013 stubs the platform adapters. Gates: typecheck, lint 0 errors, vitest 349 passed / 8 skipped, build exit 0, Playwright 5/5
 - Typecheck passes; vitest green (Module 3: 5/5, Module 4: 21/21, Module 5 billing: 58 tests)
 
 ## In Progress
-- None
+- Six-step plan (2026-12-23): step 1 complete. Committed the pending working tree as `a651a07` (brand workspace + route consolidation, 66 files), `3580e3e` (guardian authority, 13), `224065b` (docs + memory bank, 11); gates green on HEAD (typecheck, lint 0 errors, vitest 308 passed / 8 skipped, `next build` exit 0, Playwright 5/5); pushed to `new-origin` (`4d7de7f..224065b`). `nil-origin` push deliberately held for step 4 (deploy source; brand/guardian tables not yet confirmed on the target DB). Next: step 2, Module 6. [Step 2 complete 2026-12-23; see Completed. Next: step 3.]
 
 ## Not Started
-- Module 6: Performance Tracking (PRD drafted at docs/prd/performance-tracking.md; `/app/brands/analytics` route missing, brand card already links to it)
+- Real platform metric adapters (Instagram/TikTok/YouTube) to replace the deterministic stubs in `web/src/lib/performance/sync.ts` (ADR-0013)
 - Phase 2 athlete studio slices
 
 ## Blocked
 - None
 
 ## Known Issues
+- `web/prisma/rls.sql` has NO `app_user` grants or policies for the Module 2-5 runtime tables (`"Campaign"`, `"CampaignDeliverable"`, `"DealMessage"`, `"DealContract"`, `"DealMilestone"`, `"DealApproval"`, `"ComplianceRule"`, `"Payout"`, `"LedgerEntry"`); works locally only because the dev connection is the table owner. Must be added and applied with `db:rls` in step 4 before the brand pages reach production
+- `"AuditLog"` uses FORCE ROW LEVEL SECURITY and its insert policy requires `actorId = app.current_user_id` or an org membership; if the hosted `DATABASE_URL` role is not `bypassrls`, the sibling modules' `prismaAuth.auditLog.create` writes will fail on the target DB. Verify role attributes in step 4
+- `nil-origin/main` (Vercel import source) is behind local `main` by design until step 4 applies the migrations; deploy in one push afterwards
+- Long single PowerShell scripts that merge native stderr with `2>&1` under `$ErrorActionPreference = 'Stop'` stalled the harness; run git steps as short separate commands with exit-code checks instead
 - Two schemas in parallel (Prisma + Supabase SQL) — must keep in sync
 - Prisma client regenerated for guardian models; keep dev server stopped when regenerating to avoid the Windows EPERM query_engine lock
 - Confirm Supabase migrations are applied on the target DB: 20261221000000 through 20261222000000
