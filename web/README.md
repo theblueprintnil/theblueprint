@@ -50,7 +50,7 @@ Startup validates that every required variable is present (`src/lib/env.ts`) and
 npm run dev                 # http://localhost:3000
 ```
 
-Flow: `/signup` → `/onboarding` (creates your first organization on the 7-day demo plan; you become its OWNER) → `/app/dashboard`. Existing users land in their most recently active organization via the header switcher. Upgrade from `/app/settings/billing`.
+Flow: `/signup` → `/onboarding/workspace-type` (creates your first organization on the 7-day demo plan; you become its OWNER; `/onboarding` redirects here) → `/app/dashboard`. Existing users land in their most recently active organization via the header switcher. Upgrade from `/app/settings/billing`. The brand-partner workspace lives at `/app/brands/*` (overview, athletes, campaigns, deals, compliance, payouts, Stripe Connect billing), the guardian portal at `/app/guardian/*` (dashboard, linked athletes, approvals, consent, documents), and platform admin at `/platform-admin`; legacy `/dashboard/*` and `/admin/*` URLs permanently redirect to these.
 
 ## Stripe billing setup
 
@@ -133,6 +133,8 @@ npm run e2e                           # registers a fresh user end-to-end
 - **Agent orchestration (content studio)** — `src/lib/agent/` adds tenant-scoped `AgentTaskExecution` flows. Server actions in `actions.ts` enforce the full authorization sequence (Clerk session → org membership → role → entitlement → RLS-scoped write + audit) and dispatch to the agent gateway at `AGENT_SERVICE_URL` over JSON-RPC 2.0. `/app/studio` gates on the `studio` module, collects the athlete profile (`createAthleteProfile`) and the campaign brief (`startAgentGeneration`) when missing, and lists `PENDING_APPROVAL` executions rendered by `components/agent/ApprovalCard.tsx` (caption drafts, compliance score, severity-coded risk badges, recommended edits, reviewer feedback). The Python engine in `../agent-engine` runs the LangGraph workflow (Content → Compliance → HITL pause → Publisher) on Celery/Redis with a Postgres checkpointer keyed by `threadId`.
 
 - **Public media kit** — `/media-kit` (in the `(marketing)` route group) is a static, public page composed from the shared content-element library in `src/components/media-kit/` (StatGrid, DistributionBars, AssetCard, ColorPalette, PackageCard, CoverageQuote, TestimonialCard, TeamProfileCard, LogoWall, SpecRows, plus the KitButton/KitMark primitives). It reuses PageHero, the marketing SiteHeader/SiteFooter, and the project Logo, and is separate from the entitlement-gated athlete feature at `/app/media-kit`. All stats, coverage, testimonials, and rates on the public page are placeholder sample data (on-page disclaimer); the download links await real assets in `public/press/` and `public/brand/`.
+
+- **Guardian authority** — `src/lib/guardian/` derives the athlete age tier server-side from `Athlete.dateOfBirth` (`tier.ts`, exact calendar-year age, fail-closed to `8-12`; `8-12` blocks publish/export, `13-17` requires dual sign) and exposes link/consent/approval mutations and readers (`actions.ts`) that run `requireRole` → `withOrgContext` → audit log. `GuardianConsent` and `ApprovalDecision` are append-only at the database layer (RLS grants SELECT/INSERT only, no UPDATE/DELETE policies), and each approval decision snapshots `tierAtDecision`. The guardian portal UI is `/app/guardian/*` (dashboard, linked athletes, approvals queue with a client `ApprovalDecisionButtons` component, consent, documents).
 
 ## Repo-level workflow
 
