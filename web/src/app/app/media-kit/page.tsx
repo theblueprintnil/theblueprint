@@ -20,7 +20,7 @@ export default async function MediaKitPage() {
     user.id,
     store.get('blueprint_org')?.value ?? user.currentOrganizationId,
   )
-  if (!org) redirect('/onboarding')
+  if (!org) redirect('/onboarding/workspace-type')
 
   const snapshot = await getEntitlementSnapshot(org.id)
   const access = snapshot ? decideMediaKitAccess(snapshot) : { allowed: false, reason: null }

@@ -33,6 +33,9 @@ enum DealStatus {
 enum MembershipRole {
   OWNER
   ADMIN
+  CAMPAIGN_MANAGER
+  LEGAL_COMPLIANCE
+  FINANCE
   MEMBER
   VIEWER
 }
@@ -65,6 +68,38 @@ enum PlanType {
   STARTER
   GROWTH
   PREMIUM
+}
+
+enum ConnectOnboardingStatus {
+  not_started
+  pending
+  restricted
+  complete
+}
+
+enum PayoutStatus {
+  pending_signoff
+  approved
+  processing
+  paid
+  failed
+  rejected
+  canceled
+}
+
+enum LedgerEntryType {
+  payout_requested
+  approved
+  rejected
+  released
+  failed
+  fee_assessed
+  adjustment
+}
+
+enum LedgerDirection {
+  debit
+  credit
 }
 
 enum AiRunStatus {
@@ -134,11 +169,20 @@ model User {
   aiRuns               AiRun[]         @relation("AiRunActor")
   projectsOwned        Project[]       @relation("ProjectOwner")
   agentTaskReviews     AgentTaskExecution[] @relation("AgentTaskReviewer")
+  campaigns            Campaign[]
+  guardianLinks        GuardianLink[]
+  approvalRequests     ApprovalRequest[]
+  approvalDecisions    ApprovalDecision[]
 }
 
 model Organization {
   autonomyThresholdMinorUnits Int     @default(25000)
   autonomyKillSwitch          Boolean @default(false)
+  stripeCustomerId            String?
+  stripeConnectAccountId      String? @unique
+  connectOnboardingStatus     ConnectOnboardingStatus @default(not_started)
+  connectPayoutsEnabled       Boolean @default(false)
+  connectChargesEnabled       Boolean @default(false)
   id            String        @id @default(uuid())
   name          String
   slug          String        @unique
@@ -153,6 +197,8 @@ model Organization {
   currentMembers User[]        @relation("CurrentUserOrg")
   opportunities  Opportunity[]
   deals          Deal[]
+  campaigns      Campaign[]
+  complianceRules ComplianceRule[]
   auditLogs      AuditLog[]
   invitations    Invitation[]
   projects       Project[]
@@ -161,6 +207,11 @@ model Organization {
   agentTaskExecutions AgentTaskExecution[]
   subscription        Subscription?
   entitlement         Entitlement?
+  payouts             Payout[]
+  ledgerEntries       LedgerEntry[]
+  guardianLinks       GuardianLink[]
+  approvalRequests    ApprovalRequest[]
+  approvalDecisions   ApprovalDecision[]
 }
 
 model Membership {
@@ -189,10 +240,46 @@ model Athlete {
   avatarUrl          String?
   followerCount      Int      @default(0)
   verificationStatus String   @default("VERIFIED")
+  brandInterests     Json?    @default("[]")
   createdAt          DateTime @default(now())
   updatedAt          DateTime @updatedAt
 
   agentTaskExecutions AgentTaskExecution[]
+  guardianLinks       GuardianLink[]
+  approvalRequests    ApprovalRequest[]
+}
+
+model Campaign {
+  id              String   @id @default(uuid())
+  organizationId  String
+  organization    Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  title           String
+  objective       String   @default("awareness")
+  description     String?
+  status          String   @default("draft")
+  budgetCents     Int      @default(0)
+  startDate       DateTime?
+  endDate         DateTime?
+  complianceTags  String[] @default([])
+  createdBy       String
+  createdByUser   User     @relation(fields: [createdBy], references: [id])
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  deliverables CampaignDeliverable[]
+  deals        Deal[]
+}
+
+model CampaignDeliverable {
+  id          String   @id @default(uuid())
+  campaignId  String
+  campaign    Campaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  type        String
+  quantity    Int      @default(1)
+  dueDate     DateTime?
+  description String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
 }
 
 model Brand {
@@ -240,8 +327,149 @@ model Deal {
   owner          User?         @relation(fields: [ownerUserId], references: [id], onDelete: Cascade)
   organizationId String?
   organization   Organization? @relation(fields: [organizationId], references: [id], onDelete: SetNull)
+  campaignId     String?
+  campaign       Campaign?     @relation(fields: [campaignId], references: [id], onDelete: SetNull)
   createdAt      DateTime      @default(now())
   updatedAt      DateTime      @updatedAt
+
+  messages       DealMessage[]
+  contracts      DealContract[]
+  milestones     DealMilestone[]
+  approvals      DealApproval[]
+  payouts        Payout[]
+}
+
+model DealMessage {
+  id        String   @id @default(uuid())
+  dealId    String
+  deal      Deal     @relation(fields: [dealId], references: [id], onDelete: Cascade)
+  authorId  String
+  body      String
+  createdAt DateTime @default(now())
+
+  @@index([dealId, createdAt])
+}
+
+model DealContract {
+  id         String    @id @default(uuid())
+  dealId     String
+  deal       Deal      @relation(fields: [dealId], references: [id], onDelete: Cascade)
+  version    Int       @default(1)
+  title      String
+  body       String?
+  fileUrl    String?
+  status     String    @default("draft")
+  uploadedBy String
+  reviewedBy String?
+  reviewedAt DateTime?
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  @@index([dealId])
+}
+
+model DealMilestone {
+  id               String    @id @default(uuid())
+  dealId           String
+  deal             Deal      @relation(fields: [dealId], references: [id], onDelete: Cascade)
+  label            String
+  dueDate          DateTime?
+  status           String    @default("pending")
+  requiresApproval Boolean   @default(true)
+  approvedBy       String?
+  approvedAt       DateTime?
+  sortOrder        Int       @default(0)
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  payout           Payout?
+
+  @@index([dealId, sortOrder])
+}
+
+model Payout {
+  id                   String    @id @default(uuid())
+  organizationId       String
+  organization         Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  dealId               String?
+  deal                 Deal?     @relation(fields: [dealId], references: [id], onDelete: SetNull)
+  milestoneId          String    @unique
+  milestone            DealMilestone @relation(fields: [milestoneId], references: [id], onDelete: Cascade)
+  payeeName            String
+  payeeEmail           String?
+  payeeStripeAccountId String?
+  amountCents          Int
+  feeCents             Int       @default(0)
+  currency             String    @default("usd")
+  status               PayoutStatus @default(pending_signoff)
+  requestedBy          String
+  approvedBy           String?
+  approvedAt           DateTime?
+  signoffNote          String?
+  stripeTransferId     String?   @unique
+  paidAt               DateTime?
+  failureReason        String?
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+
+  ledgerEntries        LedgerEntry[]
+
+  @@index([organizationId, createdAt])
+  @@index([status])
+  @@index([dealId])
+}
+
+model LedgerEntry {
+  id             String          @id @default(uuid())
+  organizationId String
+  organization   Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  payoutId       String?
+  payout         Payout?         @relation(fields: [payoutId], references: [id], onDelete: SetNull)
+  entryType      LedgerEntryType
+  direction      LedgerDirection
+  amountCents    Int
+  currency       String          @default("usd")
+  idempotencyKey String          @unique
+  actorId        String?
+  memo           String?
+  createdAt      DateTime        @default(now())
+
+  @@index([organizationId, createdAt])
+  @@index([payoutId])
+}
+
+model DealApproval {
+  id          String    @id @default(uuid())
+  dealId      String
+  deal        Deal      @relation(fields: [dealId], references: [id], onDelete: Cascade)
+  targetType  String
+  targetId    String?
+  requestedBy String
+  status      String    @default("pending")
+  decidedBy   String?
+  decidedAt   DateTime?
+  note        String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@index([dealId, status])
+}
+
+model ComplianceRule {
+  id                 String        @id @default(uuid())
+  organizationId     String?
+  organization       Organization? @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  code               String
+  label              String
+  description        String?
+  scope              String        @default("deal")
+  requiresDisclosure Boolean       @default(false)
+  isActive           Boolean       @default(true)
+  createdBy          String?
+  createdAt          DateTime      @default(now())
+  updatedAt          DateTime      @updatedAt
+
+  @@index([organizationId, scope])
 }
 
 model Session {
@@ -432,13 +660,17 @@ model AgentTaskExecution {
 model GuardianLink {
   id             String    @id @default(uuid())
   organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   athleteId      String
+  athlete        Athlete   @relation(fields: [athleteId], references: [id], onDelete: Cascade)
   guardianUserId String
+  guardian       User      @relation(fields: [guardianUserId], references: [id], onDelete: Cascade)
   relationship   String
   verification   String
   effectiveFrom  DateTime
   revokedAt      DateTime?
   createdAt      DateTime  @default(now())
+  consents       GuardianConsent[]
 
   @@unique([athleteId, guardianUserId])
   @@index([organizationId])
@@ -449,6 +681,7 @@ model GuardianConsent {
   id              String    @id @default(uuid())
   organizationId  String
   guardianLinkId  String
+  guardianLink    GuardianLink @relation(fields: [guardianLinkId], references: [id], onDelete: Cascade)
   scope           String
   grantedByUserId String
   grantedAt       DateTime  @default(now())
@@ -457,6 +690,46 @@ model GuardianConsent {
 
   @@index([organizationId])
   @@index([guardianLinkId])
+}
+
+model ApprovalRequest {
+  id             String    @id @default(uuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  athleteId      String
+  athlete        Athlete @relation(fields: [athleteId], references: [id], onDelete: Cascade)
+  guardianUserId String
+  guardian       User @relation(fields: [guardianUserId], references: [id], onDelete: Cascade)
+  targetType     String // 'deal', 'contract', 'media_kit', 'content', 'opportunity'
+  targetId       String
+  status         String @default("pending") // 'pending', 'approved', 'rejected', 'revised'
+  decisionNote   String?
+  decidedAt      DateTime?
+  tierAtDecision String? // age tier at time of decision (immutable snapshot)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  decisions       ApprovalDecision[]
+
+  @@index([organizationId])
+  @@index([athleteId, status])
+  @@index([targetType, targetId])
+}
+
+model ApprovalDecision {
+  id             String    @id @default(uuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  approvalRequestId String
+  approvalRequest ApprovalRequest @relation(fields: [approvalRequestId], references: [id], onDelete: Cascade)
+  decidedBy      String
+  decidedByUser  User @relation(fields: [decidedBy], references: [id], onDelete: Cascade)
+  decision       String // 'approved', 'rejected', 'revision_requested'
+  note           String?
+  tierAtDecision String? // immutable snapshot of age tier
+  createdAt      DateTime @default(now())
+
+  @@index([organizationId])
+  @@index([approvalRequestId])
 }
 
 model AgentRegistration {

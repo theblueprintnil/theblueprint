@@ -4,7 +4,12 @@ import type { NextFetchEvent, NextMiddleware, NextRequest } from 'next/server'
 
 import { hasClerkServerCredentials } from '@/lib/clerk-config'
 
-const isProtectedRoute = createRouteMatcher(['/app/:path*', '/dashboard/:path*', '/admin/:path*'])
+const isProtectedRoute = createRouteMatcher([
+  '/app/:path*',
+  '/dashboard/:path*',
+  '/admin/:path*',
+  '/platform-admin/:path*',
+])
 
 let cachedClerkProxy: NextMiddleware | null | undefined
 

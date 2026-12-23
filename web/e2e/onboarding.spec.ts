@@ -18,3 +18,13 @@ test('unauthenticated users are redirected away from protected routes', async ({
   await page.goto('/app/dashboard')
   await expect(page).toHaveURL(/\/login\?next=%2Fapp%2Fdashboard$/)
 })
+
+test('legacy brand dashboard routes redirect into the /app/brands namespace', async ({ page }) => {
+  await page.goto('/dashboard/brand/deals')
+  await expect(page).toHaveURL(/\/login\?next=%2Fapp%2Fbrands%2Fdeals$/)
+})
+
+test('legacy admin routes redirect to /platform-admin', async ({ page }) => {
+  await page.goto('/admin/dashboard')
+  await expect(page).toHaveURL(/\/login\?next=%2Fplatform-admin$/)
+})

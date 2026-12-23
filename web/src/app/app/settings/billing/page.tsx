@@ -15,7 +15,7 @@ export default async function BillingSettingsPage({
   const user = await getSessionUser()
   if (!user) redirect('/login')
   const organizationId = user.currentOrganizationId
-  if (!organizationId) redirect('/onboarding')
+  if (!organizationId) redirect('/onboarding/workspace-type')
   const role = await getMembershipRole(user.id, organizationId)
   const snapshot = await getEntitlementSnapshot(organizationId)
   const serializableSnapshot = snapshot

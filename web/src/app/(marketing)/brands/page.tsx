@@ -14,26 +14,32 @@ const FEATURES = [
   {
     title: 'Verified athlete directory',
     body: 'Search by sport, school, audience size, and brand interests. Every profile carries verification status so you know who you are talking to.',
+    href: '/app/brands/athletes',
   },
   {
     title: 'Campaign brief builder',
     body: 'Stand up a campaign in minutes: deliverables, timeline, budget, and compliance tags — all captured before outreach begins.',
+    href: '/app/brands/campaigns/new',
   },
   {
     title: 'Deal workspace',
     body: 'Message athletes, review contracts, track milestones, and approve deliverables in one audited workspace per deal.',
+    href: '/app/brands/deals',
   },
   {
     title: 'Compliance guardrails',
     body: 'Disclosure reminders, state and school rule context, and a full audit trail keep every engagement review-ready.',
+    href: '/app/brands/compliance',
   },
   {
     title: 'Performance tracking',
     body: 'See deliverable status, content performance, and spend across campaigns in one dashboard.',
+    href: '/app/brands/analytics',
   },
   {
     title: 'Centralized billing',
     body: 'Track budgets and payout schedules per deal and campaign without spreadsheets.',
+    href: '/app/brands/billing',
   },
 ]
 
@@ -75,9 +81,10 @@ export default function BrandsPage() {
       <section className="mx-auto max-w-7xl px-6 py-20">
         <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
           {FEATURES.map((feature) => (
-            <div
+            <Link
               key={feature.title}
-              className="card-hover-lift rounded-2xl border border-border bg-white p-7"
+              href={feature.href}
+              className="card-hover-lift rounded-2xl border border-border bg-white p-7 block"
             >
               <span className="grid h-10 w-10 place-items-center rounded-xl bg-brand-tint text-brand">
                 <svg
@@ -94,7 +101,7 @@ export default function BrandsPage() {
               </span>
               <h3 className="mt-4 font-display text-lg font-bold text-ink">{feature.title}</h3>
               <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{feature.body}</p>
-            </div>
+            </Link>
           ))}
         </div>
       </section>

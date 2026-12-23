@@ -1,7 +1,8 @@
-import type { BillingStatus, PlanType } from '@prisma/client'
+import type { BillingStatus, LedgerDirection, LedgerEntryType, PlanType } from '@prisma/client'
 import { prismaAuth } from '../db'
 import { getPlanConfig, planFromStripePriceId } from './plans'
 import { applyEntitlementFromSubscription } from './entitlements'
+import { deriveOnboardingStatus } from './connect'
 
 export interface WebhookResult {
   received: boolean
@@ -144,6 +145,182 @@ async function upsertSubscription(
   })
 }
 
+interface StripeAccountLike {
+  id: string
+  payouts_enabled?: boolean
+  charges_enabled?: boolean
+  details_submitted?: boolean
+  metadata?: Record<string, string | undefined>
+  requirements?: {
+    disabled_reason?: string | null
+    currently_due?: string[] | null
+    past_due?: string[] | null
+  } | null
+}
+
+interface StripeTransferLike {
+  id: string
+  metadata?: Record<string, string | undefined>
+}
+
+interface StripePayoutLike {
+  id: string
+  failure_message?: string | null
+  metadata?: Record<string, string | undefined>
+}
+
+async function resolveOrganizationIdFromConnectAccount(
+  account: StripeAccountLike,
+): Promise<string | null> {
+  const fromMetadata = readOrganizationIdFromMetadata(account.metadata)
+  if (fromMetadata) return fromMetadata
+  const organization = await prismaAuth.organization.findFirst({
+    where: { stripeConnectAccountId: account.id },
+    select: { id: true },
+  })
+  return organization?.id ?? null
+}
+
+async function handleConnectAccountUpdated(account: StripeAccountLike): Promise<{
+  organizationId: string | null
+  action: string
+}> {
+  const organizationId = await resolveOrganizationIdFromConnectAccount(account)
+  if (!organizationId) return { organizationId: null, action: 'connect_account_no_org' }
+  const status = deriveOnboardingStatus(account as never)
+  const payoutsEnabled = Boolean(account.payouts_enabled)
+  const chargesEnabled = Boolean(account.charges_enabled)
+  const current = await prismaAuth.organization.findUnique({
+    where: { id: organizationId },
+    select: { connectOnboardingStatus: true, connectPayoutsEnabled: true, connectChargesEnabled: true },
+  })
+  await prismaAuth.organization.update({
+    where: { id: organizationId },
+    data: {
+      stripeConnectAccountId: account.id,
+      connectOnboardingStatus: status,
+      connectPayoutsEnabled: payoutsEnabled,
+      connectChargesEnabled: chargesEnabled,
+    },
+  })
+  const changed =
+    current?.connectOnboardingStatus !== status ||
+    current?.connectPayoutsEnabled !== payoutsEnabled ||
+    current?.connectChargesEnabled !== chargesEnabled
+  if (changed) {
+    await prismaAuth.auditLog.create({
+      data: {
+        action: 'connect.status_updated',
+        entityType: 'Organization',
+        entityId: organizationId,
+        organizationId,
+        details: `Onboarding status ${current?.connectOnboardingStatus ?? 'unknown'} -> ${status} via webhook.`,
+      },
+    })
+  }
+  return { organizationId, action: 'connect_account_updated' }
+}
+
+async function recordLedgerIdempotent(data: {
+  organizationId: string
+  payoutId: string
+  entryType: LedgerEntryType
+  direction: LedgerDirection
+  amountCents: number
+  currency: string
+  idempotencyKey: string
+  memo: string
+}): Promise<void> {
+  try {
+    await prismaAuth.ledgerEntry.create({ data: { ...data, actorId: null } })
+  } catch (err) {
+    if ((err as { code?: string }).code !== 'P2002') throw err
+  }
+}
+
+async function handleTransferCreated(transfer: StripeTransferLike): Promise<{
+  organizationId: string | null
+  action: string
+}> {
+  const payoutId = transfer.metadata?.payout_id
+  if (!payoutId) return { organizationId: null, action: 'transfer_no_payout' }
+  const payout = await prismaAuth.payout.findUnique({ where: { id: payoutId } })
+  if (!payout) return { organizationId: null, action: 'transfer_no_payout' }
+  if (payout.status === 'paid' && payout.stripeTransferId === transfer.id) {
+    return { organizationId: payout.organizationId, action: 'transfer_already_synced' }
+  }
+  await prismaAuth.payout.update({
+    where: { id: payout.id },
+    data: {
+      status: 'paid',
+      stripeTransferId: transfer.id,
+      paidAt: new Date(),
+      failureReason: null,
+    },
+  })
+  await recordLedgerIdempotent({
+    organizationId: payout.organizationId,
+    payoutId: payout.id,
+    entryType: 'released',
+    direction: 'debit',
+    amountCents: Math.max(0, payout.amountCents - payout.feeCents),
+    currency: payout.currency,
+    idempotencyKey: `payout:${payout.id}:released`,
+    memo: `Transfer ${transfer.id} confirmed via webhook.`,
+  })
+  await prismaAuth.auditLog.create({
+    data: {
+      action: 'payout.transfer_confirmed',
+      entityType: 'payout',
+      entityId: payout.id,
+      organizationId: payout.organizationId,
+      details: `Transfer ${transfer.id} confirmed via webhook.`,
+    },
+  })
+  return { organizationId: payout.organizationId, action: 'transfer_recorded' }
+}
+
+async function handlePayoutFailed(payoutEvent: StripePayoutLike): Promise<{
+  organizationId: string | null
+  action: string
+}> {
+  const payoutId = payoutEvent.metadata?.payout_id
+  if (!payoutId) return { organizationId: null, action: 'payout_failed_no_match' }
+  const payout = await prismaAuth.payout.findUnique({ where: { id: payoutId } })
+  if (!payout) return { organizationId: null, action: 'payout_failed_no_match' }
+  if (payout.status === 'failed') {
+    return { organizationId: payout.organizationId, action: 'payout_failed_duplicate' }
+  }
+  const message = payoutEvent.failure_message ?? `Stripe payout ${payoutEvent.id} failed.`
+  const wasPaid = payout.status === 'paid'
+  await prismaAuth.payout.update({
+    where: { id: payout.id },
+    data: { status: 'failed', failureReason: message },
+  })
+  if (wasPaid) {
+    await recordLedgerIdempotent({
+      organizationId: payout.organizationId,
+      payoutId: payout.id,
+      entryType: 'failed',
+      direction: 'credit',
+      amountCents: Math.max(0, payout.amountCents - payout.feeCents),
+      currency: payout.currency,
+      idempotencyKey: `payout:${payout.id}:failed`,
+      memo: message,
+    })
+  }
+  await prismaAuth.auditLog.create({
+    data: {
+      action: 'payout.failed',
+      entityType: 'payout',
+      entityId: payout.id,
+      organizationId: payout.organizationId,
+      details: message,
+    },
+  })
+  return { organizationId: payout.organizationId, action: 'payout_failed' }
+}
+
 function planFromSubscription(subscription: StripeSubscriptionLike): PlanType {
   const priceId = subscription.items?.data?.[0]?.price?.id
   if (priceId) {
@@ -243,6 +420,24 @@ export async function processStripeEvent(event: {
         })
         action = 'trial_ending'
       }
+      break
+    }
+    case 'account.updated': {
+      const handled = await handleConnectAccountUpdated(event.data.object as StripeAccountLike)
+      organizationId = handled.organizationId
+      action = handled.action
+      break
+    }
+    case 'transfer.created': {
+      const handled = await handleTransferCreated(event.data.object as StripeTransferLike)
+      organizationId = handled.organizationId
+      action = handled.action
+      break
+    }
+    case 'payout.failed': {
+      const handled = await handlePayoutFailed(event.data.object as StripePayoutLike)
+      organizationId = handled.organizationId
+      action = handled.action
       break
     }
     default:

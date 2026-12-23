@@ -30,6 +30,7 @@ const dealRow = {
   endDate: '2026-09-30',
   ownerUserId: 'user_1',
   organizationId: null,
+  campaignId: null,
   createdAt: new Date('2026-08-01T00:00:00Z'),
   updatedAt: new Date('2026-08-02T00:00:00Z'),
 }

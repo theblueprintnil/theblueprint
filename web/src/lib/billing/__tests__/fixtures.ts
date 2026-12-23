@@ -154,6 +154,60 @@ export const trialWillEndEvent = (overrides: Partial<Event> = {}): Event =>
     ...overrides,
   }) as Stripe.Event
 
+export const accountUpdatedEvent = (overrides: Partial<Event> = {}): Event =>
+  ({
+    ...baseEvent,
+    id: 'evt_test_account_updated',
+    type: 'account.updated',
+    data: {
+      object: {
+        id: 'acct_test_1',
+        object: 'account',
+        payouts_enabled: true,
+        charges_enabled: true,
+        details_submitted: true,
+        metadata: { organizationId: 'org-connect-1' },
+        requirements: {
+          disabled_reason: null,
+          currently_due: [],
+          past_due: [],
+        },
+      } as never,
+    },
+    ...overrides,
+  }) as Stripe.Event
+
+export const transferCreatedEvent = (overrides: Partial<Event> = {}): Event =>
+  ({
+    ...baseEvent,
+    id: 'evt_test_transfer_created',
+    type: 'transfer.created',
+    data: {
+      object: {
+        id: 'tr_test_1',
+        object: 'transfer',
+        metadata: { payout_id: 'payout_test_1' },
+      } as never,
+    },
+    ...overrides,
+  }) as Stripe.Event
+
+export const payoutFailedEvent = (overrides: Partial<Event> = {}): Event =>
+  ({
+    ...baseEvent,
+    id: 'evt_test_payout_failed',
+    type: 'payout.failed',
+    data: {
+      object: {
+        id: 'po_test_1',
+        object: 'payout',
+        failure_message: 'Bank account closed.',
+        metadata: { payout_id: 'payout_test_1' },
+      } as never,
+    },
+    ...overrides,
+  }) as Stripe.Event
+
 export const unhandledEvent = (overrides: Partial<Event> = {}): Event =>
   ({
     ...baseEvent,

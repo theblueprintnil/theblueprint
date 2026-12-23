@@ -334,3 +334,41 @@ CREATE POLICY agent_registration_org_scope ON "AgentRegistration" FOR ALL
   WITH CHECK (
     app_user_role_in("AgentRegistration"."orgId") IN ('OWNER', 'ADMIN')
   );
+
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE "ApprovalRequest" TO app_user;
+GRANT SELECT, INSERT ON TABLE "ApprovalDecision" TO app_user;
+
+ALTER TABLE "ApprovalRequest" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "ApprovalRequest" FORCE ROW LEVEL SECURITY;
+ALTER TABLE "ApprovalDecision" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "ApprovalDecision" FORCE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS approval_request_org_scope ON "ApprovalRequest";
+CREATE POLICY approval_request_org_scope ON "ApprovalRequest" FOR ALL
+  USING (
+    app_user_role_in("ApprovalRequest"."organizationId") IS NOT NULL
+  )
+  WITH CHECK (
+    app_user_role_in("ApprovalRequest"."organizationId") IN ('OWNER', 'ADMIN', 'CAMPAIGN_MANAGER')
+  );
+
+DROP POLICY IF EXISTS approval_request_update ON "ApprovalRequest";
+CREATE POLICY approval_request_update ON "ApprovalRequest" FOR UPDATE
+  USING (
+    app_user_role_in("ApprovalRequest"."organizationId") IN ('OWNER', 'ADMIN')
+  )
+  WITH CHECK (
+    app_user_role_in("ApprovalRequest"."organizationId") IN ('OWNER', 'ADMIN')
+  );
+
+DROP POLICY IF EXISTS approval_decision_select ON "ApprovalDecision";
+CREATE POLICY approval_decision_select ON "ApprovalDecision" FOR SELECT
+  USING (
+    app_user_role_in("ApprovalDecision"."organizationId") IS NOT NULL
+  );
+
+DROP POLICY IF EXISTS approval_decision_insert ON "ApprovalDecision";
+CREATE POLICY approval_decision_insert ON "ApprovalDecision" FOR INSERT
+  WITH CHECK (
+    app_user_role_in("ApprovalDecision"."organizationId") IN ('OWNER', 'ADMIN')
+  );

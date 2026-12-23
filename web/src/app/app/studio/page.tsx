@@ -21,7 +21,7 @@ export default async function StudioPage() {
     user.id,
     store.get('blueprint_org')?.value ?? user.currentOrganizationId,
   )
-  if (!org) redirect('/onboarding')
+  if (!org) redirect('/onboarding/workspace-type')
 
   const [executions, athletes, snapshot] = await Promise.all([
     listPendingApprovals(user.id, org.id),

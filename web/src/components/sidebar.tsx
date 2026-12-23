@@ -6,11 +6,12 @@ import { cn } from '@/lib/cn'
 
 const studioNav = [
   { label: 'Dashboard', href: '/app/dashboard' },
-  { label: 'Brand profile', href: '/app/brand' },
+  { label: 'Brand profile', href: '/app/brand/profile' },
   { label: 'Content studio', href: '/app/studio' },
   { label: 'Media kit', href: '/app/media-kit' },
   { label: 'Opportunities', href: '/app/opportunities' },
   { label: 'Deals & contracts', href: '/app/deals' },
+  { label: 'Earnings', href: '/app/earnings' },
 ]
 
 const agencyNav = [
@@ -19,8 +20,25 @@ const agencyNav = [
   { label: 'Deal pipeline', href: '/app/agency/deals' },
   { label: 'Contracts & documents', href: '/app/agency/contracts' },
   { label: 'Content & campaigns', href: '/app/agency/content' },
-  { label: 'Agency team', href: '/app/agency/team' },
   { label: 'Reports', href: '/app/agency/reports' },
+]
+
+const brandsNav = [
+  { label: 'Brand overview', href: '/app/brands' },
+  { label: 'Athlete directory', href: '/app/brands/athletes' },
+  { label: 'Campaigns', href: '/app/brands/campaigns/new' },
+  { label: 'Deals', href: '/app/brands/deals' },
+  { label: 'Compliance', href: '/app/brands/compliance' },
+  { label: 'Payouts', href: '/app/brands/payouts' },
+  { label: 'Connect & billing', href: '/app/brands/billing' },
+]
+
+const guardianNav = [
+  { label: 'Guardian dashboard', href: '/app/guardian/dashboard' },
+  { label: 'Linked athletes', href: '/app/guardian/athletes' },
+  { label: 'Approvals', href: '/app/guardian/approvals' },
+  { label: 'Consent', href: '/app/guardian/consent' },
+  { label: 'Documents', href: '/app/guardian/documents' },
 ]
 
 const settingsNav = [
@@ -62,11 +80,22 @@ function NavSection({ title, items }: { title: string; items: { label: string; h
 }
 
 export function Sidebar() {
+  const pathname = usePathname()
+  const inBrandWorkspace = pathname === '/app/brands' || pathname.startsWith('/app/brands/')
+  const inGuardianWorkspace = pathname === '/app/guardian' || pathname.startsWith('/app/guardian/')
   return (
     <aside className="hidden w-60 shrink-0 border-r border-zinc-200 bg-white md:block">
       <nav className="flex h-full flex-col gap-6 overflow-y-auto p-4">
-        <NavSection title="Athlete studio" items={studioNav} />
-        <NavSection title="Agency workspace" items={agencyNav} />
+        {inGuardianWorkspace ? (
+          <NavSection title="Guardian portal" items={guardianNav} />
+        ) : inBrandWorkspace ? (
+          <NavSection title="Brand workspace" items={brandsNav} />
+        ) : (
+          <>
+            <NavSection title="Athlete studio" items={studioNav} />
+            <NavSection title="Agency workspace" items={agencyNav} />
+          </>
+        )}
         <NavSection title="Settings" items={settingsNav} />
       </nav>
     </aside>

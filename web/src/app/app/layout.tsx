@@ -16,7 +16,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
   const preferredOrgId = store.get(ORG_COOKIE)?.value ?? null
   const active = await resolveActiveOrganization(user.id, preferredOrgId)
   if (!active) {
-    redirect('/onboarding')
+    redirect('/onboarding/workspace-type')
   }
   const organizations = await getUserOrganizations(user.id)
   return (

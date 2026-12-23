@@ -1,4 +1,11 @@
-export type MembershipRole = 'OWNER' | 'ADMIN' | 'MEMBER' | 'VIEWER'
+export type MembershipRole =
+  | 'OWNER'
+  | 'ADMIN'
+  | 'CAMPAIGN_MANAGER'
+  | 'LEGAL_COMPLIANCE'
+  | 'FINANCE'
+  | 'MEMBER'
+  | 'VIEWER'
 
 export type Permission =
   | 'view'
@@ -8,6 +15,10 @@ export type Permission =
   | 'manage_members'
   | 'manage_settings'
   | 'delete_organization'
+  | 'approve_contracts'
+  | 'view_spend'
+  | 'request_payouts'
+  | 'approve_payouts'
 
 const ROLE_PERMISSIONS: Record<MembershipRole, Permission[]> = {
   OWNER: [
@@ -18,6 +29,10 @@ const ROLE_PERMISSIONS: Record<MembershipRole, Permission[]> = {
     'manage_members',
     'manage_settings',
     'delete_organization',
+    'approve_contracts',
+    'view_spend',
+    'request_payouts',
+    'approve_payouts',
   ],
   ADMIN: [
     'view',
@@ -26,12 +41,27 @@ const ROLE_PERMISSIONS: Record<MembershipRole, Permission[]> = {
     'invite_members',
     'manage_members',
     'manage_settings',
+    'approve_contracts',
+    'view_spend',
+    'request_payouts',
+    'approve_payouts',
   ],
+  CAMPAIGN_MANAGER: ['view', 'edit_content', 'manage_content', 'invite_members', 'request_payouts'],
+  LEGAL_COMPLIANCE: ['view', 'edit_content', 'approve_contracts'],
+  FINANCE: ['view', 'view_spend', 'request_payouts', 'approve_payouts'],
   MEMBER: ['view', 'edit_content', 'manage_content'],
   VIEWER: ['view'],
 }
 
-export const ROLE_ORDER: MembershipRole[] = ['OWNER', 'ADMIN', 'MEMBER', 'VIEWER']
+export const ROLE_ORDER: MembershipRole[] = [
+  'OWNER',
+  'ADMIN',
+  'CAMPAIGN_MANAGER',
+  'LEGAL_COMPLIANCE',
+  'FINANCE',
+  'MEMBER',
+  'VIEWER',
+]
 
 export function can(role: MembershipRole, permission: Permission): boolean {
   return ROLE_PERMISSIONS[role].includes(permission)
