@@ -111,3 +111,21 @@ gateway until `agent_engine/config.py` began stripping them; every `Store` state
 now runs inside `org_transaction` so the pool is opened and the tenant GUC is set;
 and `web/prisma/rls.sql` gained org-scoped `app_agent` SELECT/INSERT policies on
 `"AuditLog"` because the engine dual-writes it.
+
+## Non-applicability note — 2026-12-24 (supabase/migrations chain)
+
+The target launch database (`aws-0-us-east-1.pooler.supabase.com:6543`) is Prisma-only:
+38 PascalCase `public` tables, zero snake_case tables, `_prisma_migrations` is NULL (the
+schema was created by `prisma db push`, not by the migration chain), and `pg_policies`
+holds 66 policies matching the 66 `CREATE POLICY` statements in `web/prisma/rls.sql`
+(including the nine Module 2–5 tables and the guardian tables). Only the
+`app_user_role_in` helper exists; `is_member`, `member_role`, and `set_updated_at` are
+absent.
+
+Therefore the Module 2–6 migrations `supabase/migrations/20261221000000`–`20261221000005`
+and `20261222000000` are **not applicable to this database and must not be applied to
+it**: they would create parallel snake_case tables beside the Prisma schema — the
+rejected "reuse" state in Alternatives considered and the 2026-12-02 amendment. Those
+files remain the canonical definition for the Supabase-native swap point above, not the
+launch runtime. Runtime changes for these modules live in `prisma/schema.prisma` (applied
+with `prisma db push`) plus the grants and policies in `web/prisma/rls.sql`.

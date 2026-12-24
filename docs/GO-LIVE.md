@@ -35,13 +35,13 @@ npm run preflight -- --prod       # enforce live keys (Clerk pk_/sk_live_, https
 
 ## Phase 2 — Schema + RLS bootstrap _(workstation)_
 
-- [ ] Point `web/.env` `DATABASE_URL` at the **direct** string; choose `APP_DB_PASSWORD`
-- [ ] Confirm the data foundation (ADR-0009): this phase bootstraps the **Prisma runtime schema** in `web/prisma/schema.prisma`, which both the web app and `agent_engine/store.py` query — the engine addresses its PascalCase tables (`AgentTaskExecution`, `AuditLog`, `A2AAuditEntry`, `AgentRegistration`) through its own RLS-bound `app_agent` connection. Create the database for this schema; do **not** point the bootstrap at a project that already carries the canonical snake_case schema from `supabase/migrations` — `prisma db push` would add a parallel PascalCase schema beside its tables and policies
-- [ ] `npx prisma db push`
-- [ ] `npm run db:rls`
-- [ ] Confirm the runtime schema is really present on that database: `select to_regclass('"AgentTaskExecution"'), to_regclass('"AgentRegistration"'), to_regclass('"Organization"')` must all be non-NULL, and `select count(*) from pg_policies where tablename = 'AuditLog' and 'app_agent' = any(roles)` must be `2`. A project that only carries the snake_case `supabase/migrations/` schema fails this check and must not be reused (ADR-0009)
-- [ ] Decision: skip `npx prisma db seed` unless the demo tenant (Carter Athletics) is wanted in production
-- [ ] `npm run preflight --connect` — `app_user` connects, database identity confirmed
+- [ ] Point `web/.env` `DATABASE_URL` at the **direct** string; choose `APP_DB_PASSWORD` — **not done (2026-12-24): only the pooled `aws-0-us-east-1.pooler.supabase.com:6543` string exists in `web/.env` and `web/.env.local`; no `db.<ref>.supabase.co:5432` direct string has been captured**
+- [x] Confirm the data foundation (ADR-0009): this phase bootstraps the **Prisma runtime schema** in `web/prisma/schema.prisma`, which both the web app and `agent_engine/store.py` query — the engine addresses its PascalCase tables (`AgentTaskExecution`, `AuditLog`, `A2AAuditEntry`, `AgentRegistration`) through its own RLS-bound `app_agent` connection. Create the database for this schema; do **not** point the bootstrap at a project that already carries the canonical snake_case schema from `supabase/migrations` — `prisma db push` would add a parallel PascalCase schema beside its tables and policies — **verified 2026-12-24: the target database carries only the Prisma runtime schema (38 PascalCase tables, zero snake_case; `_prisma_migrations` NULL)**
+- [x] `npx prisma db push` — applied: 38 PascalCase `public` tables present (verified 2026-12-24; `_prisma_migrations` is NULL, confirming `db push` rather than the migration chain)
+- [x] `npm run db:rls` — verified 2026-12-24: live `pg_policies` count is 66, matching the 66 `CREATE POLICY` statements in `web/prisma/rls.sql`, and `app_user` holds the per-table grants
+- [x] Confirm the runtime schema is really present on that database: `select to_regclass('"AgentTaskExecution"'), to_regclass('"AgentRegistration"'), to_regclass('"Organization"')` must all be non-NULL, and `select count(*) from pg_policies where tablename = 'AuditLog' and 'app_agent' = any(roles)` must be `2`. A project that only carries the snake_case `supabase/migrations/` schema fails this check and must not be reused (ADR-0009) — verified 2026-12-24: all three `to_regclass` names resolve, `AuditLog` has 2 `app_agent` policies, and the actor role `postgres` is `rolbypassrls = true`
+- [ ] Decision: skip `npx prisma db seed` unless the demo tenant (Carter Athletics) is wanted in production — still open; seed skipped so far (2026-12-24)
+- [ ] `npm run preflight --connect` — `app_user` connects, database identity confirmed — not run (2026-12-24): needs the direct/session string above and a verified `app_user` password pairing
 
 ## Phase 3 — agent-engine on Vercel
 

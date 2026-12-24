@@ -1,8 +1,8 @@
 # PRD & Build Status Assessment
 
 Factual completion assessment of the repository against the PRD corpus, produced by
-direct code inspection on **2026-12-24** (branch `main` at `e86b050`, plus the then-uncommitted
-guardian-gate slice). Status is assigned from code, not intent; every count below comes from the
+direct code inspection on **2026-12-24** (branch `main` at `41a0b9f`: the Step 4 RLS
+commit on top of `14c21aa`). Status is assigned from code, not intent; every count below comes from the
 route inventory (`Get-ChildItem` over `web/src/app/**/page.tsx`), the `PagePlaceholder` grep, and
 the checklists cited. Living document: refresh at every phase boundary or milestone commit.
 
@@ -83,25 +83,54 @@ see verification record below) while the engine HITL interrupt stays uncondition
 medium (web path closed, engine + external open); G6, G7, G9, G10, G11 open. External A2A
 activation remains blocked by the GO-LIVE external gate.
 
-## GO-LIVE — 4 of 51 boxes checked
+## GO-LIVE — 8 of 51 boxes checked
 
-`docs/GO-LIVE.md`: Phase 0 local gates fully checked (web gate chain, pytest, preflight) and
-Phase 4's deploy-confirmation box (production URL 200, verified 2026-12-03). Both Vercel
-projects exist; `my-nil-agent-engine` is deployed but `/ready` returns 503 `PoolTimeout` until
-its `AGENT_DATABASE_URL` matches the current database. Phases 1–3, 5–7, the web launch gate,
-and the external activation gate are unchecked.
+`docs/GO-LIVE.md`: Phase 0 local gates fully checked (web gate chain, pytest, preflight),
+four Phase 2 schema/RLS boxes checked against the verified live database (data foundation,
+`prisma db push`, `db:rls`, runtime-schema presence — see "Production DB — verified state"
+below), and Phase 4's deploy-confirmation box (production URL 200, verified 2026-12-03). Both
+Vercel projects exist; `my-nil-agent-engine` is deployed but `/ready` returns 503 `PoolTimeout`
+until its `AGENT_DATABASE_URL` matches the current database. Phases 1, 3, 5–7, the web launch
+gate, and the external activation gate are unchecked; Phase 2's direct-string, seed-decision,
+and `preflight --connect` boxes stay unchecked (no `:5432` direct string captured).
 
-### Production blockers (Step 4 of the plan)
+### Production DB — verified state (2026-12-24)
 
-1. `web/prisma/rls.sql` has **no `app_user` grants/policies for the Module 2–5 tables**:
-   `Campaign`, `CampaignDeliverable`, `DealMessage`, `DealContract`, `DealMilestone`,
-   `DealApproval`, `ComplianceRule`, `Payout`, `LedgerEntry`. Until added, `npm run db:rls`
-   leaves those tables unreachable from the pooled `app_user` connection the web app uses.
-2. Migrations `20261221000000`–`20261221000005` and `20261222000000` are **unapplied** on the
-   target database.
-3. `AuditLog` uses `FORCE ROW LEVEL SECURITY` — confirm the `DATABASE_URL` role carries
-   `bypassrls` (or the dual-write path fails), then `prisma db push` + `npm run db:rls`, and
-   verify role attributes before pushing `nil-origin`.
+Read-only probes against the live target database (`web/scripts/db-verify.ts`, run via
+`node --env-file=.env --import tsx scripts/db-verify.ts`) show the hosted DB is **Prisma-only**
+(ADR-0009) and already carries the policies `web/prisma/rls.sql` defines:
+
+- **Role**: `current_user = postgres`, `rolsuper = false`, `rolbypassrls = true` — so
+  `FORCE ROW LEVEL SECURITY` tables (including `AuditLog`) stay accessible through the
+  `DATABASE_URL` connection and the audit dual-write path is not blocked.
+- **Tables**: 38 `public` tables, all PascalCase; zero snake_case tables from
+  `supabase/migrations/`. `_prisma_migrations` is NULL — the schema was created by
+  `prisma db push`, not by the migration chain.
+- **Runtime schema present**: `to_regclass` resolves `"AgentTaskExecution"`,
+  `"AgentRegistration"`, `"Organization"`; enum `MembershipRole` carries 7 values (OWNER,
+  ADMIN, MEMBER, VIEWER, CAMPAIGN_MANAGER, LEGAL_COMPLIANCE, FINANCE).
+- **Functions**: `app_user_role_in` exists; the canonical-schema helpers (`is_member`,
+  `member_role`, `set_updated_at`) do not.
+- **RLS**: 66 live policies matching the 66 `CREATE POLICY` statements in
+  `web/prisma/rls.sql` (the nine Module 2–5 tables' 26 policy names verified individually).
+  `AuditLog` plus the 14 Module 2–6/guardian tables are all ENABLE + FORCE ROW LEVEL
+  SECURITY; `AuditLog` carries 2 `app_agent` policies.
+- **Grants**: `app_user` holds per-table SELECT/INSERT/UPDATE/DELETE on the nine Module 2–5
+  tables plus `DeliverableMetric`, `GuardianLink`, `GuardianConsent`, `ApprovalRequest`,
+  `ApprovalDecision`; append-only tables have no UPDATE/DELETE (`DealMessage`, `LedgerEntry`,
+  `GuardianConsent`, `ApprovalDecision`).
+
+Consequences recorded 2026-12-24:
+
+1. **Do not apply `supabase/migrations/20261221000000`–`20261222000000` to this database** —
+   they would create ~20 parallel snake_case tables beside the Prisma schema, the state
+   ADR-0009 forbids (see its 2026-12-24 non-applicability note). The earlier "migrations
+   unapplied" blocker is resolved in the opposite direction: the Prisma-only path is live.
+2. **No direct/session connection string is available**: `web/.env` and `web/.env.local` carry
+   only the Supabase pooler host `aws-0-us-east-1.pooler.supabase.com:6543` (`?pgbouncer=true`).
+   The Phase 2 direct-string and `npm run preflight --connect` boxes stay unchecked until a
+   `:5432` direct string is obtained.
+3. `npx prisma db seed` is still undecided/skipped; the Phase 2 seed-decision box stays open.
 
 ## Step 3 (guardian gate, ADR-0006) — verification record
 
@@ -138,13 +167,12 @@ Gate results after the fixes:
 The two tier vocabularies remain deliberately separate: `agent/tier.ts` keeps the execution
 snapshot tier, `guardian/tier.ts` resolves the live UTC-exact tier (`8-12` / `13-17` /
 `18-24`, fail-closed); the gate resolves the live tier at action time and the audit event
-records both (`tier` + `snapshotTier`). The slice remains **uncommitted** — the Step 3 commit
-(explicit pathspecs, push to `new-origin` only) is the next plan step.
+records both (`tier` + `snapshotTier`). The slice is **committed** as `6baa5e0`
+(`feat(guardian): enforce age tier and guardian co-sign at studio approve/publish`, 13 files,
++973/−18), on top of `e86b050` and below the docs commit `14c21aa` on `new-origin/main`.
 
 ## Documented drift
 
-- `docs/a2a/LAYER-STATUS.md` L1 still calls `/app/guardian/dashboard` a `PagePlaceholder`
-  shell — stale: the route renders live guardian data (fix lands with the Step 5 docs refresh).
 - `docs/content-playbook/page-index.md` did not reflect implemented app routes — fixed
   2026-12-24 with per-route statuses (see that file).
 - The homepage stats band ("2,400+ verified athletes") remains illustrative demo copy

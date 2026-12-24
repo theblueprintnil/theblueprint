@@ -1,7 +1,7 @@
 # Active Context
 
 ## Current Focus
-2026-12-23 status review: brand workspace (Modules 1-5), guardian authority, and the route consolidation are committed as `a651a07`, `3580e3e`, `224065b` and pushed to `new-origin`; the `nil-origin` push (Vercel deploy source) is held until migrations are applied. Working a six-step plan interactively: (1) commit + push [done], (2) Module 6 Performance Tracking [done 2026-12-23: `/app/brands/analytics`, `web/src/lib/performance/*`, `GET /api/cron/metrics-sync`, 41 tests, ADR-0013], (3) guardian gate enforcement or explicit minors-out-of-scope decision, (4) apply migrations + Prisma schema to the target DB then push `nil-origin`, (5) docs refresh (LAYER-STATUS, CHANGELOG dates, GO-LIVE checkboxes, PRD index), (6) page-map Release 1 items.
+2026-12-24: (1) commit + push [done], (2) Module 6 Performance Tracking [done: `e86b050`], (3) guardian gate enforcement [done: `6baa5e0`], PRD status review [done: `14c21aa`], Step 4 RLS [done: committed `41a0b9f`; read-only probes show the live target DB already matches `web/prisma/rls.sql` — 66 policies, 38 PascalCase tables, `_prisma_migrations` NULL, role `postgres` rolbypassrls=true], docs refresh [done: GO-LIVE Phase 2 boxes checked (8/51), PRD-STATUS "Production DB — verified state", ADR-0009 non-applicability note, LAYER-STATUS L1]. Next: (6) page-map Release 1 items. Do NOT apply `supabase/migrations/20261221000000`-`20261222000000` to the target DB (Prisma-only). Push `nil-origin` still gated on user instruction.
 
 ## Completed (Phase 0)
 - ✅ DATABASE_URL_APP + APP_DB_PASSWORD added to web/.env.local
@@ -74,7 +74,7 @@
 - ✅ Gates: typecheck clean, lint 0 errors, `next build` exit 0 (guardian routes in manifest), Playwright 5/5
 
 ## Next Steps
-- Module 6 is built (2026-12-23). Next: step 3, either wire `requiresGuardianApproval` into the studio approve path or record minors-out-of-scope in GO-LIVE. Step 4 must apply migrations `20261221000000`-`20261221000005` and `20261222000000`, run `prisma db push` + `db:rls`, and first add the missing Module 2-5 grants/policies to `web/prisma/rls.sql` (see Known Issues in progress.md) before pushing `nil-origin`
+- Step 4 resolved 2026-12-24 without DB mutation: the target DB is Prisma-only and already carries the 66 policies from `web/prisma/rls.sql` (see PRD-STATUS "Production DB — verified state"). Do NOT apply the `supabase/migrations` chain to it (ADR-0009 non-applicability note). Remaining: page-map Release 1 slices, A2A layers, remaining GO-LIVE boxes; `nil-origin` push still held
 - Module 5 follow-up: server-action-level tests under web/src/lib/actions/__tests__/ (authz matrix, self-approval rejection, one payout per milestone, release + compensation)
 - Cleanup: confirm Supabase migrations 0000–0004 applied; keep dev server stopped before any `npx prisma generate`
 - Note: Realtime RLS needs a Supabase auth JWT; app auth is Clerk, so postgres_changes may be filtered until a Supabase JWT bridge exists (UI falls back to router.refresh after sends)
