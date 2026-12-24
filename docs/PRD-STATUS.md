@@ -1,8 +1,8 @@
 # PRD & Build Status Assessment
 
 Factual completion assessment of the repository against the PRD corpus, produced by
-direct code inspection on **2026-12-24** (branch `main` at `41a0b9f`: the Step 4 RLS
-commit on top of `14c21aa`). Status is assigned from code, not intent; every count below comes from the
+direct code inspection on **2026-12-24** (branch `main` after the gating-fix `b39a9f1`
+and page-map-slice commits). Status is assigned from code, not intent; every count below comes from the
 route inventory (`Get-ChildItem` over `web/src/app/**/page.tsx`), the `PagePlaceholder` grep, and
 the checklists cited. Living document: refresh at every phase boundary or milestone commit.
 
@@ -42,21 +42,22 @@ Supabase Realtime messaging in the deal workspace (**not met** — JWT bridge); 
 payouts tied to milestones with finance sign-off (implemented in code, unexercised in
 production while billing is disabled).
 
-## Page-map surface — 21 of 73 mapped rows implemented
+## Page-map surface — 32 of 73 mapped rows implemented
 
-Verified route inventory: **49 `page.tsx` files** under `web/src/app`, of which **11** render
-`PagePlaceholder` and 38 render real pages. Against the 73 route rows in
-`docs/content-playbook/page-index.md` (the page map's working index; the map document groups
-some of these differently and headlines ~55 pages):
+Verified route inventory: **49 `page.tsx` files** under `web/src/app`, all of which render real
+pages — none imports `PagePlaceholder` any more (the component itself is unused). Against the
+73 route rows in `docs/content-playbook/page-index.md` (the page map's working index; the map
+document groups some of these differently and headlines ~55 pages):
 
-- **21 rows implemented** (~29%): homepage, `/athletes` (as marketplace directory — collision
+- **32 rows implemented** (~44%): homepage, `/athletes` (as marketplace directory — collision
   open decision), the 6 implemented marketing/auth pages, `/onboarding/workspace-type`,
   athlete dashboard, `/app/brand/profile`, `/app/studio`, `/app/media-kit`,
   `/app/agency/dashboard`, the whole guardian portal (5 routes, live data),
-  `/app/settings/billing`, `/platform-admin` (static demo data).
-- **11 rows are `PagePlaceholder` shells**: `/app/opportunities`, `/app/deals`,
+  `/app/settings/billing`, `/platform-admin` (static demo data), and the eleven former
+  placeholders, now read-only live views: `/app/opportunities`, `/app/deals`,
   `/app/documents`, `/app/agency/{athletes,deals,contracts,content,reports}`,
   `/app/settings/{team,workspace,security}`.
+- **0 rows are `PagePlaceholder` shells**.
 - **41 rows not started**: remaining onboarding steps, `/app/studio/*` sub-pages
   (new/campaigns/assets/templates/history), media-kit editor/share, detail routes
   (`opportunities/[opportunityId]`, `deals/[dealId]`), `/app/approvals`, `/app/notifications`,
@@ -68,8 +69,8 @@ some of these differently and headlines ~55 pages):
 deals/[dealId], payouts), `/features`, `/app/earnings` (static demo data),
 `(marketing)/media-kit`, `/athletes/[username]`, `/app/guardian` + `/app/guardian/athletes`
 (index/redirect), and `/platform-admin/compliance` (static demo data). Sidebar navigation
-already lists agency, studio, guardian, and brands entries, so several nav targets resolve to
-shells or missing routes.
+already lists agency, studio, guardian, and brands entries; with the placeholder shells
+replaced, the remaining nav gaps are the unbuilt detail and sub-page routes listed above.
 
 ## A2A agent platform — 0 of 10 layers complete
 

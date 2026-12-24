@@ -55,11 +55,11 @@ Supporting marketing pages that already exist and are `implemented`:
 | `/app/media-kit` | Media kit (implemented: paid-subscriber gate + AI bio generator + brand asset panel) | implemented | |
 | `/app/media-kit/edit` | Media kit editor | not-started | |
 | `/app/media-kit/share` | Share settings | not-started | |
-| `/app/opportunities` | Opportunities inbox | placeholder | |
+| `/app/opportunities` | Opportunities inbox | implemented | Live org-scoped + open marketplace Opportunity rows, read-only (apply/review actions not started) |
 | `/app/opportunities/[opportunityId]` | Opportunity detail | not-started | |
-| `/app/deals` | Athlete deals | placeholder | |
+| `/app/deals` | Athlete deals | implemented | Live org deals with stage labels; deal room detail route not started |
 | `/app/deals/[dealId]` | Deal room | not-started | |
-| `/app/documents` | Athlete documents | placeholder | |
+| `/app/documents` | Athlete documents | implemented | Contract versions from deal contracts (metadata view; no file downloads yet) |
 | `/app/approvals` | Athlete approvals | not-started | |
 | `/app/notifications` | Notification center | not-started | |
 
@@ -68,7 +68,7 @@ Supporting marketing pages that already exist and are `implemented`:
 | Route | Page | Status | Notes |
 | --- | --- | --- | --- |
 | `/app/agency/dashboard` | Agency dashboard | implemented | |
-| `/app/agency/athletes` | Athlete roster | placeholder | |
+| `/app/agency/athletes` | Athlete roster | implemented | Live roster with verification status and computed age tier |
 | `/app/agency/athletes/new` | Add athlete | not-started | |
 | `/app/agency/athletes/[athleteId]` | Athlete detail workspace | not-started | |
 | `/app/agency/athletes/[athleteId]/brand` | Athlete brand | not-started | |
@@ -79,14 +79,14 @@ Supporting marketing pages that already exist and are `implemented`:
 | `/app/agency/athletes/[athleteId]/permissions` | Permissions | not-started | |
 | `/app/agency/opportunities` | Opportunity intake | not-started | |
 | `/app/agency/opportunities/new` | New opportunity | not-started | |
-| `/app/agency/deals` | Deal pipeline | placeholder | |
+| `/app/agency/deals` | Deal pipeline | implemented | Live deals grouped by `DEAL_STAGES`; detail room not started |
 | `/app/agency/deals/[dealId]` | Deal detail room | not-started | |
-| `/app/agency/contracts` | Contract vault | placeholder | |
+| `/app/agency/contracts` | Contract vault | implemented | Live contract versions across the org's deals |
 | `/app/agency/contracts/[contractId]` | Contract detail | not-started | |
-| `/app/agency/content` | Content & campaigns | placeholder | |
+| `/app/agency/content` | Content & campaigns | implemented | Live campaigns + recent agent content runs with approval status |
 | `/app/agency/tasks` | Tasks & approvals | not-started | |
 | `/app/agency/analytics` | Agency analytics | not-started | |
-| `/app/agency/reports` | Agency reports | placeholder | |
+| `/app/agency/reports` | Agency reports | implemented | Live deliverable-metric totals, views by platform, recent submissions |
 | `/intake/[agencySlug]` | Public intake form | not-started | |
 | `/intake/[agencySlug]/submitted` | Intake submitted | not-started | |
 
@@ -107,10 +107,10 @@ Extra implemented routes outside the map: `/app/guardian` (redirect to dashboard
 
 | Route | Page | Status | Notes |
 | --- | --- | --- | --- |
-| `/app/settings/team` | Team & seats | placeholder | |
+| `/app/settings/team` | Team & seats | implemented | Live memberships, seats from entitlement, pending invitations (read-only) |
 | `/app/settings/billing` | Billing | implemented | Renders while billing is disabled (ADR-0011); `/api/billing/checkout` returns the configuration error by design |
-| `/app/settings/workspace` | Workspace | placeholder | |
-| `/app/settings/security` | Account security | placeholder | |
+| `/app/settings/workspace` | Workspace | implemented | Organization details plus the automation gate threshold and kill switch (read-only) |
+| `/app/settings/security` | Account security | implemented | Signed-in identity + role and the latest audited org activity (MFA/session management not built) |
 
 ## Release 4 — Platform admin (not active)
 
