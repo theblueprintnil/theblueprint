@@ -402,3 +402,297 @@ CREATE POLICY deliverable_metric_update ON "DeliverableMetric" FOR UPDATE
   WITH CHECK (
     app_user_role_in("DeliverableMetric"."organizationId") IN ('OWNER', 'ADMIN', 'FINANCE')
   );
+
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE "Campaign" TO app_user;
+GRANT SELECT, INSERT, UPDATE ON TABLE "CampaignDeliverable" TO app_user;
+GRANT SELECT, INSERT ON TABLE "DealMessage" TO app_user;
+GRANT SELECT, INSERT, UPDATE ON TABLE "DealContract" TO app_user;
+GRANT SELECT, INSERT, UPDATE ON TABLE "DealMilestone" TO app_user;
+GRANT SELECT, INSERT, UPDATE ON TABLE "DealApproval" TO app_user;
+GRANT SELECT, INSERT, UPDATE ON TABLE "ComplianceRule" TO app_user;
+GRANT SELECT, INSERT, UPDATE ON TABLE "Payout" TO app_user;
+GRANT SELECT, INSERT ON TABLE "LedgerEntry" TO app_user;
+
+ALTER TABLE "Campaign" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "Campaign" FORCE ROW LEVEL SECURITY;
+ALTER TABLE "CampaignDeliverable" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "CampaignDeliverable" FORCE ROW LEVEL SECURITY;
+ALTER TABLE "DealMessage" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "DealMessage" FORCE ROW LEVEL SECURITY;
+ALTER TABLE "DealContract" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "DealContract" FORCE ROW LEVEL SECURITY;
+ALTER TABLE "DealMilestone" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "DealMilestone" FORCE ROW LEVEL SECURITY;
+ALTER TABLE "DealApproval" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "DealApproval" FORCE ROW LEVEL SECURITY;
+ALTER TABLE "ComplianceRule" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "ComplianceRule" FORCE ROW LEVEL SECURITY;
+ALTER TABLE "Payout" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "Payout" FORCE ROW LEVEL SECURITY;
+ALTER TABLE "LedgerEntry" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "LedgerEntry" FORCE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS campaign_select ON "Campaign";
+CREATE POLICY campaign_select ON "Campaign" FOR SELECT
+  USING (
+    app_user_role_in("Campaign"."organizationId") IS NOT NULL
+  );
+
+DROP POLICY IF EXISTS campaign_insert ON "Campaign";
+CREATE POLICY campaign_insert ON "Campaign" FOR INSERT
+  WITH CHECK (
+    app_user_role_in("Campaign"."organizationId") IS NOT NULL
+  );
+
+DROP POLICY IF EXISTS campaign_update ON "Campaign";
+CREATE POLICY campaign_update ON "Campaign" FOR UPDATE
+  USING (
+    app_user_role_in("Campaign"."organizationId") IN ('OWNER', 'ADMIN', 'CAMPAIGN_MANAGER')
+  )
+  WITH CHECK (
+    app_user_role_in("Campaign"."organizationId") IN ('OWNER', 'ADMIN', 'CAMPAIGN_MANAGER')
+  );
+
+DROP POLICY IF EXISTS campaign_delete ON "Campaign";
+CREATE POLICY campaign_delete ON "Campaign" FOR DELETE
+  USING (
+    app_user_role_in("Campaign"."organizationId") IN ('OWNER', 'ADMIN')
+  );
+
+DROP POLICY IF EXISTS campaign_deliverable_select ON "CampaignDeliverable";
+CREATE POLICY campaign_deliverable_select ON "CampaignDeliverable" FOR SELECT
+  USING (
+    EXISTS (
+      SELECT 1 FROM "Campaign" c
+      WHERE c."id" = "CampaignDeliverable"."campaignId"
+        AND app_user_role_in(c."organizationId") IS NOT NULL
+    )
+  );
+
+DROP POLICY IF EXISTS campaign_deliverable_insert ON "CampaignDeliverable";
+CREATE POLICY campaign_deliverable_insert ON "CampaignDeliverable" FOR INSERT
+  WITH CHECK (
+    EXISTS (
+      SELECT 1 FROM "Campaign" c
+      WHERE c."id" = "CampaignDeliverable"."campaignId"
+        AND app_user_role_in(c."organizationId") IS NOT NULL
+    )
+  );
+
+DROP POLICY IF EXISTS campaign_deliverable_update ON "CampaignDeliverable";
+CREATE POLICY campaign_deliverable_update ON "CampaignDeliverable" FOR UPDATE
+  USING (
+    EXISTS (
+      SELECT 1 FROM "Campaign" c
+      WHERE c."id" = "CampaignDeliverable"."campaignId"
+        AND app_user_role_in(c."organizationId") IN ('OWNER', 'ADMIN', 'CAMPAIGN_MANAGER')
+    )
+  )
+  WITH CHECK (
+    EXISTS (
+      SELECT 1 FROM "Campaign" c
+      WHERE c."id" = "CampaignDeliverable"."campaignId"
+        AND app_user_role_in(c."organizationId") IN ('OWNER', 'ADMIN', 'CAMPAIGN_MANAGER')
+    )
+  );
+
+DROP POLICY IF EXISTS deal_message_select ON "DealMessage";
+CREATE POLICY deal_message_select ON "DealMessage" FOR SELECT
+  USING (
+    EXISTS (
+      SELECT 1 FROM "Deal" d
+      WHERE d."id" = "DealMessage"."dealId"
+        AND (
+          d."ownerUserId" = current_setting('app.current_user_id', true)
+          OR app_user_role_in(d."organizationId") IS NOT NULL
+        )
+    )
+  );
+
+DROP POLICY IF EXISTS deal_message_insert ON "DealMessage";
+CREATE POLICY deal_message_insert ON "DealMessage" FOR INSERT
+  WITH CHECK (
+    EXISTS (
+      SELECT 1 FROM "Deal" d
+      WHERE d."id" = "DealMessage"."dealId"
+        AND app_user_role_in(d."organizationId") IN ('OWNER', 'ADMIN', 'CAMPAIGN_MANAGER', 'LEGAL_COMPLIANCE')
+    )
+  );
+
+DROP POLICY IF EXISTS deal_contract_select ON "DealContract";
+CREATE POLICY deal_contract_select ON "DealContract" FOR SELECT
+  USING (
+    EXISTS (
+      SELECT 1 FROM "Deal" d
+      WHERE d."id" = "DealContract"."dealId"
+        AND (
+          d."ownerUserId" = current_setting('app.current_user_id', true)
+          OR app_user_role_in(d."organizationId") IS NOT NULL
+        )
+    )
+  );
+
+DROP POLICY IF EXISTS deal_contract_insert ON "DealContract";
+CREATE POLICY deal_contract_insert ON "DealContract" FOR INSERT
+  WITH CHECK (
+    EXISTS (
+      SELECT 1 FROM "Deal" d
+      WHERE d."id" = "DealContract"."dealId"
+        AND app_user_role_in(d."organizationId") IN ('OWNER', 'ADMIN', 'CAMPAIGN_MANAGER', 'LEGAL_COMPLIANCE')
+    )
+  );
+
+DROP POLICY IF EXISTS deal_contract_update ON "DealContract";
+CREATE POLICY deal_contract_update ON "DealContract" FOR UPDATE
+  USING (
+    EXISTS (
+      SELECT 1 FROM "Deal" d
+      WHERE d."id" = "DealContract"."dealId"
+        AND app_user_role_in(d."organizationId") IN ('OWNER', 'ADMIN', 'LEGAL_COMPLIANCE')
+    )
+  )
+  WITH CHECK (
+    EXISTS (
+      SELECT 1 FROM "Deal" d
+      WHERE d."id" = "DealContract"."dealId"
+        AND app_user_role_in(d."organizationId") IN ('OWNER', 'ADMIN', 'LEGAL_COMPLIANCE')
+    )
+  );
+
+DROP POLICY IF EXISTS deal_milestone_select ON "DealMilestone";
+CREATE POLICY deal_milestone_select ON "DealMilestone" FOR SELECT
+  USING (
+    EXISTS (
+      SELECT 1 FROM "Deal" d
+      WHERE d."id" = "DealMilestone"."dealId"
+        AND (
+          d."ownerUserId" = current_setting('app.current_user_id', true)
+          OR app_user_role_in(d."organizationId") IS NOT NULL
+        )
+    )
+  );
+
+DROP POLICY IF EXISTS deal_milestone_insert ON "DealMilestone";
+CREATE POLICY deal_milestone_insert ON "DealMilestone" FOR INSERT
+  WITH CHECK (
+    EXISTS (
+      SELECT 1 FROM "Deal" d
+      WHERE d."id" = "DealMilestone"."dealId"
+        AND app_user_role_in(d."organizationId") IN ('OWNER', 'ADMIN', 'CAMPAIGN_MANAGER', 'LEGAL_COMPLIANCE')
+    )
+  );
+
+DROP POLICY IF EXISTS deal_milestone_update ON "DealMilestone";
+CREATE POLICY deal_milestone_update ON "DealMilestone" FOR UPDATE
+  USING (
+    EXISTS (
+      SELECT 1 FROM "Deal" d
+      WHERE d."id" = "DealMilestone"."dealId"
+        AND app_user_role_in(d."organizationId") IN ('OWNER', 'ADMIN', 'CAMPAIGN_MANAGER', 'LEGAL_COMPLIANCE')
+    )
+  )
+  WITH CHECK (
+    EXISTS (
+      SELECT 1 FROM "Deal" d
+      WHERE d."id" = "DealMilestone"."dealId"
+        AND app_user_role_in(d."organizationId") IN ('OWNER', 'ADMIN', 'CAMPAIGN_MANAGER', 'LEGAL_COMPLIANCE')
+    )
+  );
+
+DROP POLICY IF EXISTS deal_approval_select ON "DealApproval";
+CREATE POLICY deal_approval_select ON "DealApproval" FOR SELECT
+  USING (
+    EXISTS (
+      SELECT 1 FROM "Deal" d
+      WHERE d."id" = "DealApproval"."dealId"
+        AND (
+          d."ownerUserId" = current_setting('app.current_user_id', true)
+          OR app_user_role_in(d."organizationId") IS NOT NULL
+        )
+    )
+  );
+
+DROP POLICY IF EXISTS deal_approval_insert ON "DealApproval";
+CREATE POLICY deal_approval_insert ON "DealApproval" FOR INSERT
+  WITH CHECK (
+    EXISTS (
+      SELECT 1 FROM "Deal" d
+      WHERE d."id" = "DealApproval"."dealId"
+        AND app_user_role_in(d."organizationId") IN ('OWNER', 'ADMIN', 'CAMPAIGN_MANAGER', 'LEGAL_COMPLIANCE')
+    )
+  );
+
+DROP POLICY IF EXISTS deal_approval_update ON "DealApproval";
+CREATE POLICY deal_approval_update ON "DealApproval" FOR UPDATE
+  USING (
+    EXISTS (
+      SELECT 1 FROM "Deal" d
+      WHERE d."id" = "DealApproval"."dealId"
+        AND app_user_role_in(d."organizationId") IN ('OWNER', 'ADMIN', 'LEGAL_COMPLIANCE')
+    )
+  )
+  WITH CHECK (
+    EXISTS (
+      SELECT 1 FROM "Deal" d
+      WHERE d."id" = "DealApproval"."dealId"
+        AND app_user_role_in(d."organizationId") IN ('OWNER', 'ADMIN', 'LEGAL_COMPLIANCE')
+    )
+  );
+
+DROP POLICY IF EXISTS compliance_rule_select ON "ComplianceRule";
+CREATE POLICY compliance_rule_select ON "ComplianceRule" FOR SELECT
+  USING (
+    "ComplianceRule"."organizationId" IS NULL
+    OR app_user_role_in("ComplianceRule"."organizationId") IS NOT NULL
+  );
+
+DROP POLICY IF EXISTS compliance_rule_insert ON "ComplianceRule";
+CREATE POLICY compliance_rule_insert ON "ComplianceRule" FOR INSERT
+  WITH CHECK (
+    "ComplianceRule"."organizationId" IS NOT NULL
+    AND app_user_role_in("ComplianceRule"."organizationId") IN ('OWNER', 'ADMIN', 'LEGAL_COMPLIANCE')
+  );
+
+DROP POLICY IF EXISTS compliance_rule_update ON "ComplianceRule";
+CREATE POLICY compliance_rule_update ON "ComplianceRule" FOR UPDATE
+  USING (
+    "ComplianceRule"."organizationId" IS NOT NULL
+    AND app_user_role_in("ComplianceRule"."organizationId") IN ('OWNER', 'ADMIN', 'LEGAL_COMPLIANCE')
+  )
+  WITH CHECK (
+    "ComplianceRule"."organizationId" IS NOT NULL
+    AND app_user_role_in("ComplianceRule"."organizationId") IN ('OWNER', 'ADMIN', 'LEGAL_COMPLIANCE')
+  );
+
+DROP POLICY IF EXISTS payout_select ON "Payout";
+CREATE POLICY payout_select ON "Payout" FOR SELECT
+  USING (
+    app_user_role_in("Payout"."organizationId") IN ('OWNER', 'ADMIN', 'FINANCE')
+  );
+
+DROP POLICY IF EXISTS payout_insert ON "Payout";
+CREATE POLICY payout_insert ON "Payout" FOR INSERT
+  WITH CHECK (
+    app_user_role_in("Payout"."organizationId") IN ('OWNER', 'ADMIN', 'FINANCE', 'CAMPAIGN_MANAGER')
+  );
+
+DROP POLICY IF EXISTS payout_update ON "Payout";
+CREATE POLICY payout_update ON "Payout" FOR UPDATE
+  USING (
+    app_user_role_in("Payout"."organizationId") IN ('OWNER', 'ADMIN', 'FINANCE')
+  )
+  WITH CHECK (
+    app_user_role_in("Payout"."organizationId") IN ('OWNER', 'ADMIN', 'FINANCE')
+  );
+
+DROP POLICY IF EXISTS ledger_entry_select ON "LedgerEntry";
+CREATE POLICY ledger_entry_select ON "LedgerEntry" FOR SELECT
+  USING (
+    app_user_role_in("LedgerEntry"."organizationId") IN ('OWNER', 'ADMIN', 'FINANCE')
+  );
+
+DROP POLICY IF EXISTS ledger_entry_insert ON "LedgerEntry";
+CREATE POLICY ledger_entry_insert ON "LedgerEntry" FOR INSERT
+  WITH CHECK (
+    app_user_role_in("LedgerEntry"."organizationId") IN ('OWNER', 'ADMIN', 'FINANCE', 'CAMPAIGN_MANAGER')
+  );
