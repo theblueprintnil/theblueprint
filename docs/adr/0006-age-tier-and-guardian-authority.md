@@ -102,7 +102,7 @@ The tier resolver. Gates call `resolveTier(athleteId, at) -> Tier` and never rea
 `dateOfBirth` directly, so the derivation (verification source, jurisdictional rules,
 or an attestation workflow) can change without touching any gate.
 
-## Implementation status (2026-12-23)
+## Implementation status (2026-12-23; engine gate added 2026-12-24)
 
 - The web tier enforces the tier at the studio approve/publish decision:
   `web/src/lib/guardian/gate.ts`, called from `recordReviewDecision` in
@@ -116,10 +116,13 @@ or an attestation workflow) can change without touching any gate.
   write `AGENT_EXECUTION_APPROVAL_BLOCKED` with the reason and the creation-time snapshot.
 - Reviewers can request the guardian approval from the approval card
   (`requestGuardianApprovalForExecution`); the guardian decides in `/app/guardian/approvals`.
-- Not yet enforced: the agent-engine HITL interrupt remains unconditional, so a caller that
-  bypasses the web actions (external A2A ingress) is not gated; the external activation
-  gate in `docs/GO-LIVE.md` still applies. The `18–24` value threshold from ADR-0007 is not
-  implemented.
+- Since 2026-12-24 the engine gates the tier too: `agent_engine/gate.py` normalizes the
+  stored label (`YOUTH`/`RESTRICTED` → `8–12`, `JUNIOR` → `13–17`, `SENIOR` → `18–24`) and
+  evaluates the age tier before the ADR-0007 value threshold, so `8–12` and `13–17` always
+  resolve to `human_required` at the engine HITL interrupt regardless of value or how the
+  request reached the engine. A missing tier fails closed. The guardian co-sign evidence
+  for external A2A agents is still an external-activation-gate requirement in
+  `docs/GO-LIVE.md`.
 
 ## References
 

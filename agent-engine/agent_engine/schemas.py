@@ -71,16 +71,32 @@ class ComplianceFlag(CamelModel):
     severity: Severity
     flag_message: str
     recommended_edit: str = ""
+    rule_id: str = ""
+
+
+class ComplianceMutation(CamelModel):
+    rule_id: str
+    caption_id: str
+    description: str
 
 
 class ComplianceReport(CamelModel):
     score: float = Field(ge=0.0, le=1.0)
     flags: list[ComplianceFlag] = Field(default_factory=list)
+    mutations: list[ComplianceMutation] = Field(default_factory=list)
+    policy_snapshot_id: str | None = None
 
     def publishable(self) -> bool:
         return not any(
             flag.severity in (Severity.HIGH, Severity.CRITICAL) for flag in self.flags
         )
+
+    def blocking_flags(self) -> list[ComplianceFlag]:
+        return [
+            flag
+            for flag in self.flags
+            if flag.severity in (Severity.HIGH, Severity.CRITICAL)
+        ]
 
 
 class CaptionVariant(CamelModel):
@@ -106,6 +122,8 @@ class NILBrief(CamelModel):
     deliverables_count: int = 1
     caption_count: int = Field(default=3, ge=1, le=6)
     inspiration: list[str] = Field(default_factory=list)
+    deal_id: str | None = None
+    deal_value_minor_units: int | None = None
 
 
 class HumanReviewInput(CamelModel):
@@ -239,3 +257,6 @@ class NILGraphState(TypedDict, total=False):
     reviewer_feedback: str | None
     published_post_url: str | None
     error: str | None
+    gate_decision: str | None
+    gate_threshold_minor_units: int | None
+    gate_value_minor_units: int | None

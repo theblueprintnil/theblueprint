@@ -8,6 +8,7 @@ import { randomUUID } from 'node:crypto'
 import { getEntitlementSnapshot } from '@/lib/billing/entitlements'
 import { prismaAuth, withOrgContext } from '@/lib/db'
 import { getMembershipRole, resolveActiveOrganization } from '@/lib/organizations'
+import { toMinorUnits } from '@/lib/money'
 import { atLeast, can } from '@/lib/permissions'
 import { getSessionUser } from '@/lib/session'
 import { evaluateGuardianGate, loadGuardianGateContext, summarizeGuardianGate } from '@/lib/guardian/gate'
@@ -26,7 +27,8 @@ interface ReviewInput {
 
 interface StartInput {
   athleteId: string
-  brief: Omit<BriefInput, 'athleteId' | 'tenantId'>
+  dealId?: string | null
+  brief: Omit<BriefInput, 'athleteId' | 'tenantId' | 'dealId' | 'dealValueMinorUnits'>
 }
 
 export interface CreateAthleteProfileInput {
@@ -350,10 +352,26 @@ export async function startAgentGeneration(input: StartInput): Promise<AgentActi
 
     const threadId = `nil-${org.id}-${randomUUID()}`
     const a2aTaskId = `a2a-${randomUUID()}`
-    const brief: BriefInput = { ...input.brief, tenantId: org.id, athleteId: athlete.id }
     const ageTier = resolveAgeTier(athlete.dateOfBirth)
 
-    const executionId = await withOrgContext(user.id, org.id, async (tx) => {
+    type StartOutcome = { error: string } | { executionId: string; brief: BriefInput }
+    const outcome = await withOrgContext<StartOutcome>(user.id, org.id, async (tx) => {
+      const brief: BriefInput = {
+        ...input.brief,
+        tenantId: org.id,
+        athleteId: athlete.id,
+        dealId: null,
+        dealValueMinorUnits: null,
+      }
+      if (input.dealId) {
+        const deal = await tx.deal.findFirst({
+          where: { id: input.dealId, organizationId: org.id },
+          select: { id: true, amount: true },
+        })
+        if (!deal) return { error: 'Deal was not found.' }
+        brief.dealId = deal.id
+        brief.dealValueMinorUnits = toMinorUnits(deal.amount)
+      }
       const created = await tx.agentTaskExecution.create({
         data: {
           organizationId: org.id,
@@ -380,11 +398,15 @@ export async function startAgentGeneration(input: StartInput): Promise<AgentActi
             threadId,
             athleteId: athlete.id,
             campaignTitle: input.brief.campaignTitle,
+            dealId: brief.dealId,
+            dealValueMinorUnits: brief.dealValueMinorUnits,
           }),
         },
       })
-      return created.id
+      return { executionId: created.id, brief }
     })
+    if ('error' in outcome) return { ok: false, error: outcome.error }
+    const { executionId, brief } = outcome
 
     try {
       await dispatchStart({

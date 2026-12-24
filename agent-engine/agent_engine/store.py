@@ -209,7 +209,8 @@ class Store:
 
     def get_execution(self, organization_id: str, execution_id: str) -> dict[str, Any] | None:
         query = sql.SQL(
-            "SELECT {id}, {org}, {athlete}, {thread}, {status}, {a2a}, {depth}, {expires} FROM {task} "
+            "SELECT {id}, {org}, {athlete}, {thread}, {status}, {a2a}, {depth}, {expires}, "
+            "{tier}, {input_ref} FROM {task} "
             "WHERE {org_col} = %s AND {id_col} = %s"
         ).format(
             id=_col("id"),
@@ -220,6 +221,8 @@ class Store:
             a2a=_col("a2aTaskId"),
             depth=_col("depth"),
             expires=_col("expiresAt"),
+            tier=_col("ageTier"),
+            input_ref=_col("inputRef"),
             task=_TASK,
             org_col=_col("organizationId"),
             id_col=_col("id"),
@@ -446,6 +449,43 @@ class Store:
                 cur.execute(query, (organization_id,))
                 rows = cur.fetchall()
         return verify_chain(rows)
+
+    def autonomy_policy(self, organization_id: str) -> dict[str, Any] | None:
+        query = sql.SQL(
+            'SELECT "autonomyThresholdMinorUnits", "autonomyKillSwitch" '
+            'FROM "Organization" WHERE "id" = %s LIMIT 1'
+        )
+        with self.org_transaction(organization_id) as conn:
+            with conn.cursor() as cur:
+                cur.execute(query, (organization_id,))
+                return cur.fetchone()
+
+    def record_gate_decision(
+        self,
+        organization_id: str,
+        execution_id: str,
+        *,
+        payload: dict[str, Any],
+    ) -> int:
+        with self.org_transaction(organization_id) as conn:
+            sequence = self.append_audit_entry(
+                conn,
+                organization_id=organization_id,
+                action="GATE_DECIDED",
+                actor=ENGINE_ACTOR,
+                target_id=execution_id,
+                payload=payload,
+                link_execution_id=execution_id,
+            )
+            self._audit(
+                conn,
+                organization_id=organization_id,
+                actor_id=None,
+                action="AGENT_EXECUTION_GATE_DECIDED",
+                entity_id=execution_id,
+                details=payload,
+            )
+        return sequence
 
     def set_status(
         self,

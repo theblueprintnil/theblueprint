@@ -76,12 +76,16 @@ shells or missing routes.
 Per `docs/a2a/LAYER-STATUS.md`: **7 layers Partial, 3 Missing** — L5 Knowledge engine,
 L6 Model router, L10 Data flywheel are `Missing`. Cross-cutting controls: audit, agent
 identity, tenant isolation, and external interop are `Partial`; cost/rate governance is
-`Missing`. Gap register: G1, G2 **Closed** (M2 JWT-only ingress, no shared secrets); G5, G8
-**Applied** (lifecycle columns, `A2AAuditEntry` hash-chained ledger); G3 **Partial** — the web
-tier now enforces the age tier and guardian co-sign at action time (ADR-0006 implementation,
-see verification record below) while the engine HITL interrupt stays unconditional; G4
-medium (web path closed, engine + external open); G6, G7, G9, G10, G11 open. External A2A
-activation remains blocked by the GO-LIVE external gate.
+`Missing`. Gap register: G1, G2 **Closed** (M2 JWT-only ingress, no shared secrets); G4, G5,
+G6, G8 **Applied** (2026-12-24: `gate.py` autonomy gate with a `GATE_DECIDED` ledger record
+and `manage_settings` threshold-change authority; lifecycle columns; disclosure mutation and
+publish-path block; `A2AAuditEntry` hash-chained ledger); G10 **Applied in the comparison
+path** (`toMinorUnits` at execution creation, integer-only gate; the `Deal.amount` column
+migration is SCHEMA-CHANGE-PLAN change 8 follow-on); G3 **Partial** — the web tier enforces
+the age tier and guardian co-sign at action time (ADR-0006 implementation, see verification
+record below) and the engine gate fails closed to human review for every supervised or
+unresolved tier; G7, G9, G11 open. External A2A activation remains blocked by the GO-LIVE
+external gate.
 
 ## GO-LIVE — 8 of 51 boxes checked
 

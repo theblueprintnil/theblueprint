@@ -10,11 +10,18 @@ from langgraph.types import Command, interrupt
 from psycopg.rows import dict_row
 
 from .config import get_settings
+from .gate import (
+    AUTO_APPROVER_ID,
+    AUTO_PROCEED,
+    GateDecision,
+    should_gate,
+)
 from .llm import OmniRouteClient
 from .publisher import PublishGateway
-from .rules import compliance_audit
+from .rules import ComplianceBlockedError, compliance_audit
 from .schemas import (
     ApprovalDecision,
+    ComplianceReport,
     ExecutionStatus,
     HumanReviewInput,
     NILBrief,
@@ -24,6 +31,7 @@ from .store import AgentStateError, Store
 
 _settings = get_settings()
 _store = Store.request_store(_settings)
+_policy_store = Store.from_settings(_settings)
 _llm = OmniRouteClient.from_settings(_settings)
 _publisher = PublishGateway.from_settings(_settings)
 
@@ -53,18 +61,58 @@ def _content_agent_node(state: NILGraphState) -> dict:
     }
 
 
+def _evaluate_gate(state: NILGraphState, report: ComplianceReport) -> GateDecision:
+    tenant_id = state["tenant_id"]
+    execution_id = state["execution_id"]
+    row = _store.get_execution(tenant_id, execution_id) or {}
+    input_ref = row.get("inputRef")
+    raw_value = input_ref.get("dealValueMinorUnits") if isinstance(input_ref, dict) else None
+    value = raw_value if isinstance(raw_value, int) and not isinstance(raw_value, bool) else None
+    raw_tier = row.get("ageTier")
+    policy = _policy_store.autonomy_policy(tenant_id) or {}
+    return should_gate(
+        age_tier=str(raw_tier) if raw_tier is not None else None,
+        value_minor_units=value,
+        threshold_minor_units=policy.get("autonomyThresholdMinorUnits"),
+        kill_switch=bool(policy.get("autonomyKillSwitch")),
+        compliance_publishable=report.publishable(),
+    )
+
+
 def _compliance_agent_node(state: NILGraphState) -> dict:
     brief = state["brief"]
     captions = state["captions"]
-    report = compliance_audit(brief, captions, llm=_llm)
-    captions_payload = [caption.model_dump(mode="json", by_alias=True) for caption in captions]
+    report, mutated = compliance_audit(brief, captions, llm=_llm)
+    captions_payload = [caption.model_dump(mode="json", by_alias=True) for caption in mutated]
     _store.persist_pending_approval(
         state["tenant_id"],
         state["execution_id"],
         report,
         captions_payload,
     )
-    return {"compliance": report, "status": ExecutionStatus.PENDING_APPROVAL}
+    gate = _evaluate_gate(state, report)
+    _store.record_gate_decision(
+        state["tenant_id"],
+        state["execution_id"],
+        payload=gate.to_payload(),
+    )
+    auto_proceed = gate.decision == AUTO_PROCEED and report.publishable()
+    if auto_proceed:
+        _store.set_status(
+            state["tenant_id"],
+            state["execution_id"],
+            ExecutionStatus.APPROVED,
+            allowed=(ExecutionStatus.PENDING_APPROVAL,),
+        )
+    return {
+        "captions": mutated,
+        "compliance": report,
+        "gate_decision": gate.decision,
+        "gate_threshold_minor_units": gate.threshold_minor_units,
+        "gate_value_minor_units": gate.value_minor_units,
+        "reviewer_id": AUTO_APPROVER_ID if auto_proceed else None,
+        "status": ExecutionStatus.APPROVED if auto_proceed else ExecutionStatus.PENDING_APPROVAL,
+    }
 
 
 def _hitl_node(state: NILGraphState) -> dict:
@@ -87,6 +135,9 @@ def _hitl_node(state: NILGraphState) -> dict:
 
 def _publisher_agent_node(state: NILGraphState) -> dict:
     brief = state["brief"]
+    report = state.get("compliance")
+    if report is not None and not report.publishable():
+        raise ComplianceBlockedError(report)
     captions = state.get("captions") or []
     selected = next(
         (caption for caption in captions if caption.selected),
@@ -99,8 +150,18 @@ def _publisher_agent_node(state: NILGraphState) -> dict:
     return {"published_post_url": url, "status": ExecutionStatus.PUBLISHED}
 
 
+def _route_after_compliance(state: NILGraphState) -> str:
+    report = state.get("compliance")
+    publishable = report is None or report.publishable()
+    if state.get("gate_decision") == AUTO_PROCEED and publishable:
+        return "publisher_agent_node"
+    return "hitl_node"
+
+
 def _route_after_review(state: NILGraphState) -> str:
-    if state.get("decision") == ApprovalDecision.APPROVED:
+    report = state.get("compliance")
+    publishable = report is None or report.publishable()
+    if state.get("decision") == ApprovalDecision.APPROVED and publishable:
         return "publisher_agent_node"
     return "content_agent_node"
 
@@ -126,7 +187,14 @@ def _build_graph(checkpointer: PostgresSaver):
     builder.add_node("publisher_agent_node", _publisher_agent_node)
     builder.add_edge(START, "content_agent_node")
     builder.add_edge("content_agent_node", "compliance_agent_node")
-    builder.add_edge("compliance_agent_node", "hitl_node")
+    builder.add_conditional_edges(
+        "compliance_agent_node",
+        _route_after_compliance,
+        {
+            "hitl_node": "hitl_node",
+            "publisher_agent_node": "publisher_agent_node",
+        },
+    )
     builder.add_conditional_edges(
         "hitl_node",
         _route_after_review,

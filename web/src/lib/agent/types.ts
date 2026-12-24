@@ -36,6 +36,8 @@ export interface BriefInput {
   deliverablesCount?: number
   captionCount?: number
   inspiration?: string[]
+  dealId?: string | null
+  dealValueMinorUnits?: number | null
 }
 
 export type ApprovalDecision = 'APPROVED' | 'REVISION_REQUESTED'

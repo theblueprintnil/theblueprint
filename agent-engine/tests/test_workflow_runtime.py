@@ -3,15 +3,22 @@ from __future__ import annotations
 from contextlib import contextmanager
 from types import SimpleNamespace
 
+import pytest
 from langgraph.types import Command
 from psycopg.rows import dict_row
 
 from agent_engine import agents_workflow as engine
+from agent_engine.rules import ComplianceBlockedError
 from agent_engine.schemas import (
     ApprovalDecision,
+    CaptionVariant,
+    ComplianceFlag,
+    ComplianceReport,
     ExecutionStatus,
     HumanReviewInput,
     NILBrief,
+    RiskType,
+    Severity,
 )
 
 
@@ -155,3 +162,215 @@ def test_resume_generation_resumes_with_a_fresh_checkpointer(monkeypatch):
     assert events == ["open", "close"]
     assert result["status"] == "PUBLISHED"
     assert result["publishedPostUrl"] == "https://publish.example/x"
+
+
+class _FakeStore:
+    def __init__(self, row: dict | None) -> None:
+        self.row = row
+        self.calls: list[tuple] = []
+
+    def get_execution(self, organization_id: str, execution_id: str):
+        return self.row
+
+    def persist_pending_approval(self, *args) -> None:
+        self.calls.append(("persist_pending_approval", args))
+
+    def record_gate_decision(self, organization_id: str, execution_id: str, *, payload):
+        self.calls.append(("record_gate_decision", payload))
+
+    def set_status(self, organization_id: str, execution_id: str, status, *, allowed=()):
+        self.calls.append(("set_status", status, allowed))
+
+    def mark_published(self, organization_id: str, execution_id: str, url: str) -> None:
+        self.calls.append(("mark_published", url))
+
+
+def _policy(**overrides):
+    values = {"autonomyThresholdMinorUnits": 25000, "autonomyKillSwitch": False}
+    values.update(overrides)
+    return lambda organization_id: values
+
+
+def _clean_caption() -> CaptionVariant:
+    return CaptionVariant(
+        id="v1",
+        platform="instagram",
+        text="#ad Game day prep starts with hydration.",
+        hashtags=["#ApexNutrition"],
+    )
+
+
+def _blocked_report() -> ComplianceReport:
+    return ComplianceReport(
+        score=0.55,
+        flags=[
+            ComplianceFlag(
+                risk_type=RiskType.NCAA_ELIGIBILITY,
+                severity=Severity.CRITICAL,
+                flag_message="v1: wording implies pay-for-play.",
+                rule_id="ncaa.eligibility.pay-for-play",
+            )
+        ],
+    )
+
+
+def test_compliance_node_auto_proceeds_below_threshold_for_an_adult(monkeypatch):
+    store = _FakeStore({"ageTier": "18-24", "inputRef": {"dealValueMinorUnits": 10000}})
+    monkeypatch.setattr(engine, "_store", store)
+    monkeypatch.setattr(engine, "_llm", SimpleNamespace(review_compliance=lambda **_: []))
+    monkeypatch.setattr(engine, "_policy_store", SimpleNamespace(autonomy_policy=_policy()))
+
+    result = engine._compliance_agent_node(
+        {
+            "tenant_id": "org-1",
+            "execution_id": "exec-1",
+            "brief": _brief(),
+            "captions": [_clean_caption()],
+        }
+    )
+
+    assert result["gate_decision"] == "auto_proceed"
+    assert result["status"] == ExecutionStatus.APPROVED
+    assert result["reviewer_id"] == "system:autonomy-gate"
+    assert (
+        "set_status",
+        ExecutionStatus.APPROVED,
+        (ExecutionStatus.PENDING_APPROVAL,),
+    ) in store.calls
+    payload = next(call[1] for call in store.calls if call[0] == "record_gate_decision")
+    assert payload["decision"] == "auto_proceed"
+    assert payload["valueMinorUnits"] == 10000
+    assert payload["thresholdMinorUnits"] == 25000
+
+
+def test_compliance_node_requires_a_human_for_a_minor_at_any_value(monkeypatch):
+    store = _FakeStore({"ageTier": "8-12", "inputRef": {"dealValueMinorUnits": 100}})
+    monkeypatch.setattr(engine, "_store", store)
+    monkeypatch.setattr(engine, "_llm", SimpleNamespace(review_compliance=lambda **_: []))
+    monkeypatch.setattr(engine, "_policy_store", SimpleNamespace(autonomy_policy=_policy()))
+
+    result = engine._compliance_agent_node(
+        {
+            "tenant_id": "org-1",
+            "execution_id": "exec-1",
+            "brief": _brief(),
+            "captions": [_clean_caption()],
+        }
+    )
+
+    assert result["gate_decision"] == "human_required"
+    assert result["status"] == ExecutionStatus.PENDING_APPROVAL
+    assert result["reviewer_id"] is None
+    assert not any(call[0] == "set_status" for call in store.calls)
+    payload = next(call[1] for call in store.calls if call[0] == "record_gate_decision")
+    assert payload["reason"] == "age_tier_restricted"
+
+
+def test_compliance_node_requires_a_human_when_the_value_is_unknown(monkeypatch):
+    store = _FakeStore({"ageTier": "18-24", "inputRef": {"dealId": None}})
+    monkeypatch.setattr(engine, "_store", store)
+    monkeypatch.setattr(engine, "_llm", SimpleNamespace(review_compliance=lambda **_: []))
+    monkeypatch.setattr(engine, "_policy_store", SimpleNamespace(autonomy_policy=_policy()))
+
+    result = engine._compliance_agent_node(
+        {
+            "tenant_id": "org-1",
+            "execution_id": "exec-1",
+            "brief": _brief(),
+            "captions": [_clean_caption()],
+        }
+    )
+
+    assert result["gate_decision"] == "human_required"
+    payload = next(call[1] for call in store.calls if call[0] == "record_gate_decision")
+    assert payload["reason"] == "value_unavailable"
+
+
+def test_compliance_node_injects_disclosure_before_persisting(monkeypatch):
+    store = _FakeStore({"ageTier": "18-24", "inputRef": {"dealValueMinorUnits": 10000}})
+    monkeypatch.setattr(engine, "_store", store)
+    monkeypatch.setattr(engine, "_llm", SimpleNamespace(review_compliance=lambda **_: []))
+    monkeypatch.setattr(engine, "_policy_store", SimpleNamespace(autonomy_policy=_policy()))
+    caption = CaptionVariant(
+        id="v1",
+        platform="instagram",
+        text="Game day prep starts with hydration.",
+        hashtags=["#ApexNutrition"],
+    )
+
+    result = engine._compliance_agent_node(
+        {
+            "tenant_id": "org-1",
+            "execution_id": "exec-1",
+            "brief": _brief(),
+            "captions": [caption],
+        }
+    )
+
+    assert result["captions"][0].text.startswith("#ad #sponsored ")
+    persisted = next(call[1] for call in store.calls if call[0] == "persist_pending_approval")
+    assert persisted[3][0]["text"].startswith("#ad #sponsored ")
+    assert result["compliance"].mutations[0].rule_id == "ftc.disclosure.required"
+
+
+def test_route_after_compliance_skips_hitl_only_for_autonomous_publishable_runs():
+    clean = ComplianceReport(score=1.0)
+    blocked = _blocked_report()
+    assert (
+        engine._route_after_compliance({"compliance": clean, "gate_decision": "auto_proceed"})
+        == "publisher_agent_node"
+    )
+    assert (
+        engine._route_after_compliance({"compliance": clean, "gate_decision": "human_required"})
+        == "hitl_node"
+    )
+    assert (
+        engine._route_after_compliance({"compliance": blocked, "gate_decision": "auto_proceed"})
+        == "hitl_node"
+    )
+
+
+def test_route_after_review_never_routes_a_blocked_artifact_to_publish():
+    clean = ComplianceReport(score=1.0)
+    blocked = _blocked_report()
+    assert (
+        engine._route_after_review(
+            {"compliance": clean, "decision": ApprovalDecision.APPROVED}
+        )
+        == "publisher_agent_node"
+    )
+    assert (
+        engine._route_after_review(
+            {"compliance": blocked, "decision": ApprovalDecision.APPROVED}
+        )
+        == "content_agent_node"
+    )
+    assert (
+        engine._route_after_review(
+            {"compliance": clean, "decision": ApprovalDecision.REVISION_REQUESTED}
+        )
+        == "content_agent_node"
+    )
+
+
+def test_publisher_node_refuses_a_blocked_artifact_without_publishing(monkeypatch):
+    published: list[dict] = []
+    monkeypatch.setattr(
+        engine,
+        "_publisher",
+        SimpleNamespace(
+            publish=lambda **kwargs: published.append(kwargs) or "https://publish.example/x"
+        ),
+    )
+    state = {
+        "tenant_id": "org-1",
+        "execution_id": "exec-1",
+        "brief": _brief(),
+        "captions": [_clean_caption()],
+        "compliance": _blocked_report(),
+    }
+
+    with pytest.raises(ComplianceBlockedError):
+        engine._publisher_agent_node(state)
+
+    assert published == []

@@ -102,3 +102,29 @@ without changing the graph or the gate record.
 - `.clinerules` — role checks must reference the canonical role list
 - `docs/adr/0006-age-tier-and-guardian-authority.md` — tier is evaluated before value
 - `docs/a2a/OPERATIONAL-PROTOCOLS.md` — P4 autonomy and deal-execution threshold
+
+## Implementation status (2026-12-24)
+
+- The gate lives in `agent_engine/gate.py` (`should_gate`, `resolve_threshold`,
+  `to_minor_units`, `normalize_age_tier`) and is evaluated in
+  `_compliance_agent_node` (`agent_engine/agents_workflow.py`). Order: age tier, then
+  compliance publishability, kill switch, value availability, then the strict comparison.
+  `auto_proceed` transitions `PENDING_APPROVAL → APPROVED` and skips `interrupt()`;
+  `human_required` reaches the interrupt unchanged.
+- `Organization.autonomyThresholdMinorUnits` (default `25000`) and
+  `Organization.autonomyKillSwitch` are read by `Store.autonomy_policy` over the worker's
+  privileged connection (the documented background-job exception, same DSN as the
+  checkpointer). Absent or negative thresholds resolve to the platform default.
+- The compared value is `dealValueMinorUnits` on the execution `inputRef`, written
+  server-side by `startAgentGeneration` from the RLS-bound `Deal` read via
+  `web/src/lib/money.ts` `toMinorUnits` (round-half-up to integer minor units). The engine
+  never reads `Deal.amount` and rejects non-integer values as `value_invalid`.
+- Every gate decision is recorded as a `GATE_DECIDED` `A2AAuditEntry` (dual-written to
+  `AuditLog` as `AGENT_EXECUTION_GATE_DECIDED`) carrying `thresholdMinorUnits`,
+  `valueMinorUnits`, `decision`, `reason`, `ageTier`, and `killSwitch`.
+- Threshold changes go through `updateAutonomyThreshold` (`web/src/lib/agent/autonomy.ts`):
+  gated by `can(role, 'manage_settings')` and audited as `AUTONOMY_THRESHOLD_CHANGED` with
+  the previous and new threshold and kill-switch values.
+- Not yet done: the `Deal.amount → amountMinorUnits` column migration and a
+  `thresholdAtDecision` column (SCHEMA-CHANGE-PLAN change 8), and a settings UI for the
+  threshold; the threshold in force is already captured in the gate ledger payload.
