@@ -2,19 +2,20 @@
 
 Complete inventory of pages from the page map, grouped by the map's recommended
 build order. Status values: `not-started`, `briefed`, `drafted`, `approved`,
-`implemented`. One page is worked at a time; update this file at every
-HOOK-ARCHIVE.
+`implemented`, `placeholder` (route exists but renders `PagePlaceholder`).
+Statuses verified against code 2026-12-24; one page is worked at a time; update
+this file at every HOOK-ARCHIVE.
 
 ## Release 1 — Sellable foundation (active)
 
 | Route | Page | Status | Notes |
 | --- | --- | --- | --- |
-| `/` | Homepage (refresh) | drafted | Two-sided platform; entry points for athlete + agency |
-| `/athletes` | Athlete landing | drafted | ROUTE COLLISION: code uses `/athletes` as marketplace directory (see Open decisions) |
-| `/agencies` | Agency landing | drafted | New page |
-| `/pricing` | Pricing | drafted | Trial / Athlete Pro / Agency Starter / Agency Growth + premium modules |
-| `/security` | Security & trust | drafted | Conversion + trust asset |
-| `/how-it-works` | How It Works | drafted | New page |
+| `/` | Homepage (refresh) | implemented | Two-sided platform; entry points for athlete + agency; stats band still demo copy (Open decisions 3) |
+| `/athletes` | Athlete landing | implemented | ROUTE COLLISION: code uses `/athletes` as marketplace directory (see Open decisions) |
+| `/agencies` | Agency landing | not-started | New page |
+| `/pricing` | Pricing | not-started | Trial / Athlete Pro / Agency Starter / Agency Growth + premium modules |
+| `/security` | Security & trust | not-started | Conversion + trust asset |
+| `/how-it-works` | How It Works | not-started | New page |
 
 Supporting marketing pages that already exist and are `implemented`:
 
@@ -29,94 +30,108 @@ Supporting marketing pages that already exist and are `implemented`:
 
 ## Release 1 — Auth & onboarding (not active)
 
-| Route | Page |
-| --- | --- |
-| `/verify-email` | Verify email |
-| `/onboarding/workspace-type` | Choose workspace type |
-| `/onboarding/athlete` | Athlete setup |
-| `/onboarding/agency` | Agency setup |
-| `/onboarding/plan` | Choose trial plan |
-| `/onboarding/complete` | Onboarding complete |
+| Route | Page | Status | Notes |
+| --- | --- | --- | --- |
+| `/verify-email` | Verify email | not-started | |
+| `/onboarding/workspace-type` | Choose workspace type | implemented | Only onboarding step built; athlete profile creation currently lives in `/app/studio` |
+| `/onboarding/athlete` | Athlete setup | not-started | |
+| `/onboarding/agency` | Agency setup | not-started | |
+| `/onboarding/plan` | Choose trial plan | not-started | |
+| `/onboarding/complete` | Onboarding complete | not-started | |
 
 ## Release 1 — Athlete brand studio (not active)
 
-| Route | Page |
-| --- | --- |
-| `/app/dashboard` | Athlete dashboard |
-| `/app/brand/profile` | My brand profile |
-| `/app/studio` | Content studio |
-| `/app/studio/new` | New campaign brief |
-| `/app/studio/campaigns` | Campaign list/calendar |
-| `/app/studio/campaigns/[campaignId]` | Campaign workspace |
-| `/app/studio/assets` | Asset library |
-| `/app/studio/templates` | Saved templates |
-| `/app/studio/history` | Generation history |
-| `/app/media-kit` | Media kit (implemented: paid-subscriber gate + AI bio generator + brand asset panel) |
-| `/app/media-kit/edit` | Media kit editor |
-| `/app/media-kit/share` | Share settings |
-| `/app/opportunities` | Opportunities inbox |
-| `/app/opportunities/[opportunityId]` | Opportunity detail |
-| `/app/deals` | Athlete deals |
-| `/app/deals/[dealId]` | Deal room |
-| `/app/documents` | Athlete documents |
-| `/app/approvals` | Athlete approvals |
-| `/app/notifications` | Notification center |
+| Route | Page | Status | Notes |
+| --- | --- | --- | --- |
+| `/app/dashboard` | Athlete dashboard | implemented | |
+| `/app/brand/profile` | My brand profile | implemented | |
+| `/app/studio` | Content studio | implemented | Dispatch + approval queue wired to Server Actions; includes the campaign-brief form and athlete-profile step |
+| `/app/studio/new` | New campaign brief | not-started | Brief form currently lives in `/app/studio` |
+| `/app/studio/campaigns` | Campaign list/calendar | not-started | |
+| `/app/studio/campaigns/[campaignId]` | Campaign workspace | not-started | |
+| `/app/studio/assets` | Asset library | not-started | |
+| `/app/studio/templates` | Saved templates | not-started | |
+| `/app/studio/history` | Generation history | not-started | |
+| `/app/media-kit` | Media kit (implemented: paid-subscriber gate + AI bio generator + brand asset panel) | implemented | |
+| `/app/media-kit/edit` | Media kit editor | not-started | |
+| `/app/media-kit/share` | Share settings | not-started | |
+| `/app/opportunities` | Opportunities inbox | placeholder | |
+| `/app/opportunities/[opportunityId]` | Opportunity detail | not-started | |
+| `/app/deals` | Athlete deals | placeholder | |
+| `/app/deals/[dealId]` | Deal room | not-started | |
+| `/app/documents` | Athlete documents | placeholder | |
+| `/app/approvals` | Athlete approvals | not-started | |
+| `/app/notifications` | Notification center | not-started | |
 
 ## Release 1 — Agency workspace (not active)
 
-| Route | Page |
-| --- | --- |
-| `/app/agency/dashboard` | Agency dashboard |
-| `/app/agency/athletes` | Athlete roster |
-| `/app/agency/athletes/new` | Add athlete |
-| `/app/agency/athletes/[athleteId]` | Athlete detail workspace |
-| `/app/agency/athletes/[athleteId]/brand` | Athlete brand |
-| `/app/agency/athletes/[athleteId]/content` | Athlete content |
-| `/app/agency/athletes/[athleteId]/deals` | Athlete deals |
-| `/app/agency/athletes/[athleteId]/documents` | Athlete documents |
-| `/app/agency/athletes/[athleteId]/guardians` | Guardian relationships |
-| `/app/agency/athletes/[athleteId]/permissions` | Permissions |
-| `/app/agency/opportunities` | Opportunity intake |
-| `/app/agency/opportunities/new` | New opportunity |
-| `/app/agency/deals` | Deal pipeline |
-| `/app/agency/deals/[dealId]` | Deal detail room |
-| `/app/agency/contracts` | Contract vault |
-| `/app/agency/contracts/[contractId]` | Contract detail |
-| `/app/agency/content` | Content & campaigns |
-| `/app/agency/tasks` | Tasks & approvals |
-| `/app/agency/analytics` | Agency analytics |
-| `/app/agency/reports` | Agency reports |
-| `/intake/[agencySlug]` | Public intake form |
-| `/intake/[agencySlug]/submitted` | Intake submitted |
+| Route | Page | Status | Notes |
+| --- | --- | --- | --- |
+| `/app/agency/dashboard` | Agency dashboard | implemented | |
+| `/app/agency/athletes` | Athlete roster | placeholder | |
+| `/app/agency/athletes/new` | Add athlete | not-started | |
+| `/app/agency/athletes/[athleteId]` | Athlete detail workspace | not-started | |
+| `/app/agency/athletes/[athleteId]/brand` | Athlete brand | not-started | |
+| `/app/agency/athletes/[athleteId]/content` | Athlete content | not-started | |
+| `/app/agency/athletes/[athleteId]/deals` | Athlete deals | not-started | |
+| `/app/agency/athletes/[athleteId]/documents` | Athlete documents | not-started | |
+| `/app/agency/athletes/[athleteId]/guardians` | Guardian relationships | not-started | |
+| `/app/agency/athletes/[athleteId]/permissions` | Permissions | not-started | |
+| `/app/agency/opportunities` | Opportunity intake | not-started | |
+| `/app/agency/opportunities/new` | New opportunity | not-started | |
+| `/app/agency/deals` | Deal pipeline | placeholder | |
+| `/app/agency/deals/[dealId]` | Deal detail room | not-started | |
+| `/app/agency/contracts` | Contract vault | placeholder | |
+| `/app/agency/contracts/[contractId]` | Contract detail | not-started | |
+| `/app/agency/content` | Content & campaigns | placeholder | |
+| `/app/agency/tasks` | Tasks & approvals | not-started | |
+| `/app/agency/analytics` | Agency analytics | not-started | |
+| `/app/agency/reports` | Agency reports | placeholder | |
+| `/intake/[agencySlug]` | Public intake form | not-started | |
+| `/intake/[agencySlug]/submitted` | Intake submitted | not-started | |
 
 ## Release 1 — Guardian portal (not active)
 
-| Route | Page |
-| --- | --- |
-| `/app/guardian/dashboard` | Guardian dashboard |
-| `/app/guardian/athletes/[athleteId]` | Dependent athlete profile |
-| `/app/guardian/approvals` | Approval queue |
-| `/app/guardian/documents` | Contracts & documents |
-| `/app/guardian/consent` | Consent settings |
+| Route | Page | Status | Notes |
+| --- | --- | --- | --- |
+| `/app/guardian/dashboard` | Guardian dashboard | implemented | Live data; the `PagePlaceholder` note in `docs/a2a/LAYER-STATUS.md` L1 is stale |
+| `/app/guardian/athletes/[athleteId]` | Dependent athlete profile | implemented | Live data + age tier |
+| `/app/guardian/approvals` | Approval queue | implemented | Decides guardian approval requests raised from the studio approval card |
+| `/app/guardian/documents` | Contracts & documents | implemented | |
+| `/app/guardian/consent` | Consent settings | implemented | |
+
+Extra implemented routes outside the map: `/app/guardian` (redirect to dashboard) and
+`/app/guardian/athletes` (linked-athlete index).
 
 ## Release 1 — Settings (not active)
 
-| Route | Page |
-| --- | --- |
-| `/app/settings/team` | Team & seats |
-| `/app/settings/billing` | Billing |
-| `/app/settings/workspace` | Workspace |
-| `/app/settings/security` | Account security |
+| Route | Page | Status | Notes |
+| --- | --- | --- | --- |
+| `/app/settings/team` | Team & seats | placeholder | |
+| `/app/settings/billing` | Billing | implemented | Renders while billing is disabled (ADR-0011); `/api/billing/checkout` returns the configuration error by design |
+| `/app/settings/workspace` | Workspace | placeholder | |
+| `/app/settings/security` | Account security | placeholder | |
 
 ## Release 4 — Platform admin (not active)
 
-| Route | Page |
-| --- | --- |
-| `/platform-admin` | Platform overview |
-| `/platform-admin/tenants` | Tenant administration |
-| `/platform-admin/support-access` | Support & impersonation controls |
-| `/platform-admin/security` | Audit & security |
-| `/platform-admin/catalog` | Plan & entitlement administration |
+| Route | Page | Status | Notes |
+| --- | --- | --- | --- |
+| `/platform-admin` | Platform overview | implemented | Static demo data |
+| `/platform-admin/tenants` | Tenant administration | not-started | |
+| `/platform-admin/support-access` | Support & impersonation controls | not-started | |
+| `/platform-admin/security` | Audit & security | not-started | |
+| `/platform-admin/catalog` | Plan & entitlement administration | not-started | |
+
+Extra implemented route outside the map: `/platform-admin/compliance` (verification +
+disclosure queues, static demo data).
+
+## Implemented but outside the page map
+
+The brand build-out (Modules 1–6, see `.cline/memory/projectbrief.md` and
+`docs/PRD-STATUS.md`) ships routes the map does not list: `/app/brands` (hub),
+`/app/brands/{analytics,athletes,billing,campaigns/new,compliance,deals,deals/[dealId],payouts}`,
+plus `/features`, `/app/earnings` (static demo data), `(marketing)/media-kit`, and
+`/athletes/[username]`.
 
 ## Open decisions (tracked from briefs)
 
