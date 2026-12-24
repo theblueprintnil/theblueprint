@@ -1,18 +1,25 @@
 import type { Prisma } from '@prisma/client'
 
 import { prismaAuth } from '../db'
+import { buildGuardianGateContext, evaluateGuardianGate, summarizeGuardianGate } from '../guardian/gate'
+import type { GuardianGateSummary } from '../guardian/gate'
 import { getMembershipRole } from '../organizations'
 import type { AgentExecutionView, BriefInput, CaptionVariant, ComplianceFlag } from './types'
 
 export type AgentExecutionRow = Prisma.AgentTaskExecutionGetPayload<{
-  include: { athlete: { select: { name: true; sport: true; school: true } } }
+  include: {
+    athlete: { select: { name: true; sport: true; school: true; dateOfBirth: true } }
+  }
 }>
 
 function asJson<T>(value: unknown): T {
   return value as T
 }
 
-export function toAgentExecutionView(row: AgentExecutionRow): AgentExecutionView {
+export function toAgentExecutionView(
+  row: AgentExecutionRow,
+  guardianGate?: GuardianGateSummary,
+): AgentExecutionView {
   return {
     id: row.id,
     threadId: row.threadId,
@@ -29,6 +36,7 @@ export function toAgentExecutionView(row: AgentExecutionRow): AgentExecutionView
       sport: row.athlete.sport,
       school: row.athlete.school,
     },
+    ...(guardianGate ? { guardianGate } : {}),
   }
 }
 
@@ -40,10 +48,50 @@ export async function listPendingApprovals(
   if (!role) return []
   const rows = await prismaAuth.agentTaskExecution.findMany({
     where: { organizationId, status: 'PENDING_APPROVAL' },
-    include: { athlete: { select: { name: true, sport: true, school: true } } },
+    include: { athlete: { select: { name: true, sport: true, school: true, dateOfBirth: true } } },
     orderBy: { createdAt: 'desc' },
   })
-  return rows.map(toAgentExecutionView)
+  if (rows.length === 0) return []
+
+  const athleteIds = Array.from(new Set(rows.map((row) => row.athleteId)))
+  const executionIds = rows.map((row) => row.id)
+  const [links, requests] = await Promise.all([
+    prismaAuth.guardianLink.findMany({
+      where: { organizationId, athleteId: { in: athleteIds }, revokedAt: null },
+      select: { athleteId: true, guardianUserId: true },
+    }),
+    prismaAuth.approvalRequest.findMany({
+      where: {
+        organizationId,
+        athleteId: { in: athleteIds },
+        targetType: 'content',
+        targetId: { in: executionIds },
+      },
+      orderBy: { createdAt: 'desc' },
+      take: 200,
+      select: {
+        id: true,
+        status: true,
+        guardianUserId: true,
+        decidedAt: true,
+        athleteId: true,
+        targetId: true,
+      },
+    }),
+  ])
+
+  return rows.map((row) => {
+    const context = buildGuardianGateContext({
+      dateOfBirth: row.athlete.dateOfBirth,
+      requests: requests.filter((request) => request.targetId === row.id),
+      activeGuardianIds: new Set(
+        links
+          .filter((link) => link.athleteId === row.athleteId)
+          .map((link) => link.guardianUserId),
+      ),
+    })
+    return toAgentExecutionView(row, summarizeGuardianGate(evaluateGuardianGate(context)))
+  })
 }
 
 export interface StudioAthlete {

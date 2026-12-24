@@ -102,6 +102,25 @@ The tier resolver. Gates call `resolveTier(athleteId, at) -> Tier` and never rea
 `dateOfBirth` directly, so the derivation (verification source, jurisdictional rules,
 or an attestation workflow) can change without touching any gate.
 
+## Implementation status (2026-12-23)
+
+- The web tier enforces the tier at the studio approve/publish decision:
+  `web/src/lib/guardian/gate.ts`, called from `recordReviewDecision` in
+  `web/src/lib/agent/actions.ts`. `8–12` blocks publishing and export; `13–17` requires an
+  `ApprovalRequest` (`targetType = 'content'`) approved by a guardian whose link is still
+  active; `18–24` proceeds under the existing unconditional human review. A missing or
+  unparseable date of birth resolves to `8–12` and is reported as a missing-data block
+  rather than as age.
+- The tier is re-resolved from the stored date of birth at the time of the action. Both it
+  and the guardian request id are written to the approval audit event; blocked attempts
+  write `AGENT_EXECUTION_APPROVAL_BLOCKED` with the reason and the creation-time snapshot.
+- Reviewers can request the guardian approval from the approval card
+  (`requestGuardianApprovalForExecution`); the guardian decides in `/app/guardian/approvals`.
+- Not yet enforced: the agent-engine HITL interrupt remains unconditional, so a caller that
+  bypasses the web actions (external A2A ingress) is not gated; the external activation
+  gate in `docs/GO-LIVE.md` still applies. The `18–24` value threshold from ADR-0007 is not
+  implemented.
+
 ## References
 
 - `web/prisma/schema.prisma` — `Role`, `WorkspaceType`, `Athlete`, `User`

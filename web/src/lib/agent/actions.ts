@@ -10,6 +10,8 @@ import { prismaAuth, withOrgContext } from '@/lib/db'
 import { getMembershipRole, resolveActiveOrganization } from '@/lib/organizations'
 import { atLeast, can } from '@/lib/permissions'
 import { getSessionUser } from '@/lib/session'
+import { evaluateGuardianGate, loadGuardianGateContext, summarizeGuardianGate } from '@/lib/guardian/gate'
+import type { GuardianGateVerdict } from '@/lib/guardian/gate'
 
 import { dispatchCancelTask, dispatchResume, dispatchStart } from './celery-client'
 import { hasStudioModule } from './studio-access'
@@ -68,7 +70,7 @@ async function recordReviewDecision(
 
     const execution = await prismaAuth.agentTaskExecution.findFirst({
       where: { id: input.executionId, organizationId: org.id },
-      select: { id: true, threadId: true, status: true },
+      select: { id: true, threadId: true, status: true, athleteId: true, ageTier: true },
     })
     if (!execution) {
       return { ok: false, error: 'Execution was not found in this organization.' }
@@ -81,6 +83,39 @@ async function recordReviewDecision(
     const status = decision === 'APPROVED' ? 'APPROVED' : 'REVISION_REQUESTED'
     const action =
       decision === 'APPROVED' ? 'AGENT_EXECUTION_APPROVED' : 'AGENT_EXECUTION_REVISION_REQUESTED'
+
+    let approvedGate: Extract<GuardianGateVerdict, { allowed: true }> | null = null
+    if (decision === 'APPROVED') {
+      const verdict = evaluateGuardianGate(
+        await loadGuardianGateContext({
+          executionId: execution.id,
+          athleteId: execution.athleteId,
+          organizationId: org.id,
+        }),
+      )
+      if (!verdict.allowed) {
+        const summary = summarizeGuardianGate(verdict)
+        await withOrgContext(user.id, org.id, async (tx) => {
+          await tx.auditLog.create({
+            data: {
+              action: 'AGENT_EXECUTION_APPROVAL_BLOCKED',
+              entityType: 'AgentTaskExecution',
+              entityId: execution.id,
+              actorId: user.id,
+              organizationId: org.id,
+              details: JSON.stringify({
+                threadId: execution.threadId,
+                tier: verdict.tier,
+                reason: verdict.reason,
+                snapshotTier: execution.ageTier,
+              }),
+            },
+          })
+        })
+        return { ok: false, error: summary.message }
+      }
+      approvedGate = verdict
+    }
 
     await withOrgContext(user.id, org.id, async (tx) => {
       const updated = await tx.agentTaskExecution.updateMany({
@@ -101,6 +136,8 @@ async function recordReviewDecision(
             threadId: execution.threadId,
             reviewerId: user.id,
             reviewerFeedback,
+            tier: approvedGate?.tier ?? null,
+            guardianApprovalRequestId: approvedGate?.approvalRequestId ?? null,
           }),
         },
       })
@@ -153,6 +190,88 @@ export async function approveAgentExecution(input: ReviewInput): Promise<AgentAc
 
 export async function requestAgentRevision(input: ReviewInput): Promise<AgentActionState> {
   return recordReviewDecision(input, 'REVISION_REQUESTED')
+}
+
+export async function requestGuardianApprovalForExecution(input: ReviewInput): Promise<AgentActionState> {
+  try {
+    const { user, org } = await requireAuthorizedUser()
+    const role = await getMembershipRole(user.id, org.id)
+    if (!role || !atLeast(role, 'ADMIN')) {
+      return { ok: false, error: 'Only owners and admins can request guardian approval.' }
+    }
+
+    const execution = await prismaAuth.agentTaskExecution.findFirst({
+      where: { id: input.executionId, organizationId: org.id },
+      select: { id: true, athleteId: true, status: true },
+    })
+    if (!execution) {
+      return { ok: false, error: 'Execution was not found in this organization.' }
+    }
+    if (execution.status !== 'PENDING_APPROVAL') {
+      return { ok: false, error: 'This execution is not awaiting approval.' }
+    }
+
+    const guardianLink = await prismaAuth.guardianLink.findFirst({
+      where: { organizationId: org.id, athleteId: execution.athleteId, revokedAt: null },
+      orderBy: { createdAt: 'desc' },
+      select: { guardianUserId: true },
+    })
+    if (!guardianLink) {
+      return { ok: false, error: 'No active guardian is linked to this athlete.' }
+    }
+
+    type GuardianRequestOutcome = { error: string } | { id: string }
+    const outcome = await withOrgContext<GuardianRequestOutcome>(user.id, org.id, async (tx) => {
+      const pending = await tx.approvalRequest.findFirst({
+        where: {
+          organizationId: org.id,
+          athleteId: execution.athleteId,
+          targetType: 'content',
+          targetId: execution.id,
+          status: 'pending',
+        },
+        select: { id: true },
+      })
+      if (pending) {
+        return { error: 'A guardian approval request is already pending for this content.' }
+      }
+      const request = await tx.approvalRequest.create({
+        data: {
+          organizationId: org.id,
+          athleteId: execution.athleteId,
+          guardianUserId: guardianLink.guardianUserId,
+          targetType: 'content',
+          targetId: execution.id,
+          status: 'pending',
+        },
+        select: { id: true },
+      })
+      await tx.auditLog.create({
+        data: {
+          action: 'GUARDIAN_APPROVAL_REQUESTED',
+          entityType: 'ApprovalRequest',
+          entityId: request.id,
+          actorId: user.id,
+          organizationId: org.id,
+          details: JSON.stringify({
+            executionId: execution.id,
+            athleteId: execution.athleteId,
+            guardianUserId: guardianLink.guardianUserId,
+          }),
+        },
+      })
+      return { id: request.id }
+    })
+    if ('error' in outcome) return { ok: false, error: outcome.error }
+
+    revalidatePath('/app/studio')
+    return {
+      ok: true,
+      message: 'Guardian approval requested. Publishing unlocks once the guardian approves.',
+    }
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : 'Unexpected error.' }
+  }
 }
 
 export async function createAthleteProfile(

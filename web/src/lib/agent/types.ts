@@ -1,4 +1,5 @@
 import type { AgentExecutionStatus } from '@prisma/client'
+import type { GuardianGateSummary } from '@/lib/guardian/gate'
 
 export type RiskSeverity = 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL'
 
@@ -55,6 +56,7 @@ export interface AgentExecutionView {
     sport: string
     school: string
   }
+  guardianGate?: GuardianGateSummary
 }
 
 export type AgentActionState =
